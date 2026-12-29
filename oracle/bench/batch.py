@@ -1,6 +1,6 @@
 """Times whole runs of Tikal and okapi-rs on many files, from disk to disk.
 
-    batch.py <okapi checkout> <empty directory> [json|html|docx|xlsx|pptx] [files] [kilobytes] [runs]
+    batch.py <okapi checkout> <empty directory> [json|html|dita|docx|xlsx|pptx] [files] [kilobytes] [runs]
 
 See compare.sh for how to build the checkout. Tikal gets all files at once, which is
 the best case for it. Every target gets one more character before the merge, so that
@@ -27,6 +27,7 @@ classpath = f"{okapi}/applications/tikal/target/classes:{(okapi / 'tikal.cp').re
 tikal = ["java", "-cp", classpath, "net.sf.okapi.applications.tikal.Main"]
 port = Path(os.environ.get("CARGO_TARGET_DIR", root / "target")).resolve() / "release/okapi-rs"
 languages = ["-sl", "en", "-tl", "pl"]
+theirs_only = ["-ie", "UTF-8", *(["-fc", "okf_xmlstream-dita"] if extension == "dita" else [])]
 
 
 def timed(*commands):
@@ -73,7 +74,7 @@ for seed, name in enumerate(names):
     subprocess.run([sys.executable, here / "make_input.py", directory / name, str(kilobytes), str(seed)], check=True)
 xliffs = [f"{name}.xlf" for name in names]
 
-theirs = median([*tikal, "-x", *names, *languages, "-ie", "UTF-8"])
+theirs = median([*tikal, "-x", *names, *languages, *theirs_only])
 expected = [(directory / xliff).read_bytes() for xliff in xliffs]
 ours = median([port, "extract", *names, *languages])
 same = sum((directory / xliff).read_bytes() == content for xliff, content in zip(xliffs, expected))
@@ -83,7 +84,7 @@ if same != count:
 
 for xliff, content in zip(xliffs, expected):
     (directory / xliff).write_bytes(content.replace(b"</target>", b"!</target>"))
-theirs = median([*tikal, "-m", *xliffs, *languages, "-ie", "UTF-8", "-oe", "UTF-8"])
+theirs = median([*tikal, "-m", *xliffs, *languages, *theirs_only, "-oe", "UTF-8"])
 their_files = merged()
 ours = median(*([port, "merge", name, xliff] for name, xliff in zip(names, xliffs)))
 our_files = merged()

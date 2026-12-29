@@ -535,7 +535,7 @@ fn is_name_start(c: char) -> bool {
     c.is_ascii_alphabetic() || matches!(c, '_' | ':') || (!c.is_ascii() && is_letter(c))
 }
 
-fn is_name(c: char) -> bool {
+pub fn is_name(c: char) -> bool {
     c.is_ascii_alphanumeric()
         || matches!(c, '.' | '-' | '_' | ':')
         || (!c.is_ascii() && (is_letter(c) || c.is_numeric()))

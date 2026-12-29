@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="catalog.xml" source-language="en" target-language="pl" datatype="xml" okp:inputEncoding="UTF-8" okp:configId="okf_xmlstream@sections.fprm">
+<body>
+<group id="sg1" resname="new-id">
+<trans-unit id="tu1" restype="x-title">
+<source xml:lang="en">What is &lt;em>new&lt;/em></source>
+<target xml:lang="pl">What is &lt;em>new&lt;/em></target>
+</trans-unit>
+<trans-unit id="tu3" restype="x-title">
+<source xml:lang="en">A &lt;b>lamp&lt;/b></source>
+<target xml:lang="pl">A &lt;b>lamp&lt;/b></target>
+</trans-unit>
+<trans-unit id="tu4" restype="x-alt">
+<source xml:lang="en">A lamp</source>
+<target xml:lang="pl">A lamp</target>
+</trans-unit>
+<trans-unit id="tu2" restype="x-p">
+<source xml:lang="en">For your desk: 5 &amp;lt; 6 W, <bpt id="1">&lt;b class="x"></bpt>two<ept id="1">&lt;/b></ept> colours<ph id="2">&lt;image [#$tu4] src="lamp.png"/></ph>.</source>
+<target xml:lang="pl">For your desk: 5 &amp;lt; 6 W, <bpt id="1">&lt;b class="x"></bpt>two<ept id="1">&lt;/b></ept> colours<ph id="2">&lt;image [#$tu4] src="lamp.png"/></ph>.</target>
+</trans-unit>
+<group id="tu5_ssf1" resname="sub-filter:sd1">
+<trans-unit id="tu5_sf1_tu2" resname="sd1_1" restype="x-title">
+<source xml:lang="en">Oak &amp; iron</source>
+<target xml:lang="pl">Oak &amp; iron</target>
+</trans-unit>
+<trans-unit id="tu5_sf1_tu1" resname="sd1_2" restype="x-paragraph">
+<source xml:lang="en">Made by <bpt id="1">&lt;b></bpt>hand<ept id="1">&lt;/b></ept>.</source>
+<target xml:lang="pl">Made by <bpt id="1">&lt;b></bpt>hand<ept id="1">&lt;/b></ept>.</target>
+</trans-unit>
+<trans-unit id="tu5_sf1_tu3" resname="sd1_3" restype="x-paragraph">
+<source xml:lang="en">Lasts longer.</source>
+<target xml:lang="pl">Lasts longer.</target>
+</trans-unit>
+</group>
+<trans-unit id="tu5" restype="x-li">
+<source xml:lang="en"></source>
+<target xml:lang="pl"></target>
+</trans-unit>
+<group id="tu6_ssf2" resname="sub-filter:sd1">
+<trans-unit id="tu6_sf2_tu1" resname="sd1_1">
+<source xml:lang="en"><bpt id="1">&lt;i></bpt>inside<ept id="1">&lt;/i></ept></source>
+<target xml:lang="pl"><bpt id="1">&lt;i></bpt>inside<ept id="1">&lt;/i></ept></target>
+</trans-unit>
+</group>
+<trans-unit id="tu6" restype="x-li">
+<source xml:lang="en">Before</source>
+<target xml:lang="pl">Before</target>
+</trans-unit>
+<trans-unit id="tu7">
+<source xml:lang="en">after</source>
+<target xml:lang="pl">after</target>
+</trans-unit>
+</group>
+<group id="sg2">
+<trans-unit id="tu9" restype="x-p">
+<source xml:lang="en">with a &lt;br/> part</source>
+<target xml:lang="pl">with a &lt;br/> part</target>
+</trans-unit>
+</group>
+<trans-unit id="tu8" restype="x-p">
+<source xml:lang="en">A list: <ph id="1">[#$sg2]</ph> and its end.</source>
+<target xml:lang="pl">A list: <ph id="1">[#$sg2]</ph> and its end.</target>
+</trans-unit>
+<group id="sd1_ssf3" resname="sub-filter:sd1">
+<trans-unit id="sd1_sf3_tu1" resname="sd1_1">
+<source xml:lang="en">Plain &amp; simple</source>
+<target xml:lang="pl">Plain &amp; simple</target>
+</trans-unit>
+</group>
+</body>
+</file>
+</xliff>

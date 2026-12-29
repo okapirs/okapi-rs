@@ -1,7 +1,10 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
 
-use crate::{Group, Output, PatternError, Property, Section, Subdocument, TextFragment, TextUnit};
+use crate::{
+    Foreign, Group, Output, PatternError, Property, Section, Subdocument, TextFragment, TextUnit,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event<'a> {
@@ -96,13 +99,81 @@ pub trait Filter {
 
 /// What a filter does with the documents inside its own.
 pub trait Embedding {
-    /// The filter that reads them.
-    fn filter(&self) -> &dyn Filter;
+    /// The filter that reads the one at `span` of `input`.
+    fn filter(&self, input: &str, span: &Range<usize>) -> &dyn Filter;
 
-    /// Returns what replaces `span` of `input`, which holds a document, to make `edits`
-    /// in it. Those are places in [`Subdocument::content`] with their new text, in order
-    /// and without overlaps. They begin and end between characters.
-    fn replace(&self, input: &str, span: Range<usize>, edits: &[(Range<usize>, String)]) -> String;
+    /// Returns what to replace in `input` to make `edits` in the document at `span`. Those
+    /// are places in [`Subdocument::content`] with their new text, in order and without
+    /// overlaps, as are the places in `input` that this returns. They begin and end between
+    /// characters. `foreign` is [`Subdocument::foreign`].
+    fn replace(
+        &self,
+        input: &str,
+        span: Range<usize>,
+        foreign: &[Foreign],
+        edits: &[(Range<usize>, String)],
+    ) -> Vec<Replacement>;
+}
+
+/// A change in a document around another one, see [`Embedding::replace`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Replacement {
+    pub span: Range<usize>,
+    pub content: Vec<ReplacementPart>,
+}
+
+/// A part of what a [`Replacement`] writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplacementPart {
+    Text(String),
+    /// A part of the original, with the changes in it. It has to be inside the replaced
+    /// span.
+    Copy(Range<usize>),
+}
+
+/// Sends the events of a document inside another, between those for its start and its end.
+///
+/// Units and groups without a name get one from that of the document and a number. Okapi
+/// counts the parts without a name for this, too.
+pub fn extract_subdocument<'a>(
+    filter: &dyn Filter,
+    document: Subdocument<'a>,
+    sink: &mut dyn FnMut(Event<'a>),
+) -> Result<(), FilterError> {
+    let Subdocument {
+        section,
+        name,
+        content,
+        ..
+    } = document.clone();
+    sink(Event::StartSubdocument(document));
+    let mut unnamed = 0;
+    let mut each = |mut event: Event<'a>| {
+        let own_name = match &mut event {
+            Event::TextUnit(unit) => Some(&mut unit.name),
+            Event::StartGroup(group) => Some(&mut group.name),
+            Event::DocumentPart => None,
+            _ => return sink(event),
+        };
+        match own_name {
+            Some(Some(own_name)) if !own_name.is_empty() => {}
+            own_name => {
+                unnamed += 1;
+                if let Some(own_name) = own_name {
+                    *own_name = Some(format!("{name}_{unnamed}").into());
+                }
+            }
+        }
+        sink(event);
+    };
+    let result = match &content {
+        Cow::Borrowed(content) => filter.extract_section(section, content, &mut each),
+        Cow::Owned(content) => {
+            filter.extract_section(section, content, &mut |event| each(event.into_owned()))
+        }
+    };
+    sink(Event::EndSubdocument);
+    result
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

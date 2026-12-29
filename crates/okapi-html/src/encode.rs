@@ -1,10 +1,12 @@
-//! Writes translated text into HTML.
+//! Writes translated text into HTML or XML.
+
+use std::borrow::Cow;
 
 use okapi_core::{CodeKind, Output, Part, Place, TextFragment, TextUnit};
 
-use crate::config::{Config, QuoteMode};
+use crate::config::{Config, Dialect, QuoteMode};
 use crate::entities;
-use crate::parser::{Parser, TagKind, Token};
+use crate::parser::{Parser, TagKind, Token, is_name};
 
 pub fn encode(
     config: &Config,
@@ -25,6 +27,7 @@ pub fn encode(
     let mut encoder = Encoder {
         config,
         input,
+        source: &input[unit.span.clone()],
         delimiter,
         line_break: None,
         previous: '\0',
@@ -74,6 +77,8 @@ pub fn escaper(document: &str) -> impl FnMut(usize, char) -> String {
 struct Encoder<'e> {
     config: &'e Config,
     input: &'e str,
+    /// The text of the unit in the document.
+    source: &'e str,
     /// The quote around the text.
     delimiter: Option<u8>,
     /// How the document ends lines, once it is known.
@@ -84,16 +89,17 @@ struct Encoder<'e> {
 impl Encoder<'_> {
     fn text(&mut self, text: &str, output: &mut Output<'_>) {
         let config = self.config;
-        let mut chars = text.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c == '\r' && chars.peek() == Some(&'\n') {
+        let mut chars = text.char_indices().peekable();
+        while let Some((at, c)) = chars.next() {
+            if c == '\r' && matches!(chars.peek(), Some((_, '\n'))) {
                 continue;
             }
             let previous = std::mem::replace(&mut self.previous, c);
             let quoted = self.delimiter.is_some_and(|quote| quote as char == c);
             match c {
                 '<' => output.push_str("&lt;"),
-                '>' if previous == ']' => output.push_str("&gt;"),
+                '>' if previous == ']' || config.escape_greater => output.push_str("&gt;"),
+                '&' if self.is_entity(&text[at..]) => output.push('&'),
                 // References in attributes are decoded in any case.
                 '&' if !config.keep_ampersands
                     && (!config.preserve_references || self.delimiter.is_some()) =>
@@ -107,7 +113,9 @@ impl Encoder<'_> {
                 '\'' if quoted || config.quote_mode == QuoteMode::NumericSingle => {
                     output.push_str("&#39;");
                 }
+                '\n' if config.escape_line_breaks => output.push_str("&#10;"),
                 '\n' => output.push_str(self.line_break()),
+                '\u{a0}' if config.escape_no_break_space => output.push_str("&#x00a0;"),
                 _ if !c.is_ascii() && config.escape_characters.contains(c) => {
                     match entities::name(c) {
                         Some(name) => {
@@ -123,24 +131,54 @@ impl Encoder<'_> {
         }
     }
 
+    /// Whether `text` begins with an entity that an XML document defines itself. Such a
+    /// reference is text for the translator, but has to stay a reference.
+    fn is_entity(&self, text: &str) -> bool {
+        if self.config.dialect != Dialect::Xml {
+            return false;
+        }
+        let Some(length) = text[1..].find(|c| !is_name(c)) else {
+            return false;
+        };
+        let (reference, rest) = text.split_at(1 + length);
+        length > 0
+            && rest.starts_with(';')
+            && entities::character(&reference[1..]).is_none()
+            && self.source.contains(&text[..reference.len() + 1])
+    }
+
     /// Text of a CDATA section, where only the end of the section is special.
     fn verbatim(&mut self, text: &str, output: &mut Output<'_>) {
         for (i, line) in text.replace("\r\n", "\n").split('\n').enumerate() {
             if i > 0 {
                 output.push_str(self.line_break());
             }
-            output.push_str(&line.replace("]]>", "]]]]><![CDATA[>"));
+            output.push_str(&split_section_ends(line));
         }
     }
 
     fn line_break(&mut self) -> &'static str {
         let input = self.input;
-        self.line_break.get_or_insert_with(|| {
-            let end = input.find('\n').unwrap_or_default();
-            match input[..end].ends_with('\r') {
-                true => "\r\n",
-                false => "\n",
-            }
-        })
+        self.line_break.get_or_insert_with(|| line_break(input))
+    }
+}
+
+/// Text for a CDATA section, which cannot contain what ends it.
+pub fn split_section_ends(text: &str) -> Cow<'_, str> {
+    match text.contains("]]>") {
+        true => Cow::Owned(text.replace("]]>", "]]]]><![CDATA[>")),
+        false => Cow::Borrowed(text),
+    }
+}
+
+/// How a document ends its lines. Looks at its start only, as this can be asked for each
+/// of its units.
+pub fn line_break(document: &str) -> &'static str {
+    const START: usize = 1 << 16;
+    let start = &document.as_bytes()[..document.len().min(START)];
+    let end = memchr::memchr(b'\n', start).unwrap_or_default();
+    match start[..end].ends_with(b"\r") {
+        true => "\r\n",
+        false => "\n",
     }
 }

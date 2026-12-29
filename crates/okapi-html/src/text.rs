@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
-use okapi_core::{Code, CodeFinder, CodeKind, FOUND_CODE_TYPE, TextFragment};
+use okapi_core::{Code, CodeFinder, CodeKind, FOUND_CODE_TYPE, Foreign, TextFragment};
 
 use crate::parser::is_whitespace;
 use crate::reference;
@@ -14,7 +14,13 @@ use crate::reference;
 pub struct Draft<'a> {
     pieces: Vec<Piece>,
     codes: Vec<Code<'a>>,
+    /// Attributes that are units, for a subfilter.
+    marked: Vec<Foreign>,
 }
+
+/// How the markers of units and groups begin.
+pub const UNIT_MARKER: &str = "[#$tu";
+const GROUP_MARKER: &str = "[#$sg";
 
 #[derive(Debug)]
 enum Piece {
@@ -42,6 +48,51 @@ impl<'a> Draft<'a> {
     pub fn clear(&mut self) {
         self.pieces.clear();
         self.codes.clear();
+        self.marked.clear();
+    }
+
+    /// From the first piece to the last, and what is in between but not in the text: other
+    /// units, groups and attributes. The last two have markers.
+    pub fn span(&mut self) -> Option<(Range<usize>, Vec<Foreign>)> {
+        let mut codes = self.codes.iter();
+        let mut whole: Option<Range<usize>> = None;
+        let mut foreign = std::mem::take(&mut self.marked);
+        for piece in &self.pieces {
+            let mut group = None;
+            let span = match piece {
+                Piece::Text(span) | Piece::Reference(span, _) => span,
+                Piece::Code => match codes.next() {
+                    Some(Code {
+                        span: Some(span),
+                        data,
+                        ..
+                    }) => {
+                        group = data.starts_with(GROUP_MARKER).then(|| data.to_string());
+                        span
+                    }
+                    _ => continue,
+                },
+            };
+            let whole = whole.get_or_insert(span.start..span.start);
+            let start = whole.end.max(span.start);
+            if whole.end < start {
+                foreign.push(Foreign {
+                    span: whole.end..start,
+                    marker: String::new(),
+                });
+            }
+            whole.end = whole.end.max(span.end);
+            if let Some(marker) = group {
+                let span = start..whole.end;
+                foreign.push(Foreign { span, marker });
+            }
+        }
+        foreign.sort_by_key(|foreign| foreign.span.start);
+        Some((whole?, foreign))
+    }
+
+    pub fn mark(&mut self, attribute: Foreign) {
+        self.marked.push(attribute);
     }
 
     pub fn push_text(&mut self, span: Range<usize>) {
@@ -178,6 +229,7 @@ impl<'a> Draft<'a> {
                 _ => writer.text(span),
             }
         }
+        self.marked.clear();
         writer.finish(foreign, code_finder)
     }
 }

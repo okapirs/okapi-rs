@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use crate::language::{is_right_to_left, same_language};
 use crate::{
-    Code, Embedding, Event, Filter, FilterError, Property, PropertyKind, ResourceId, Subdocument,
-    TextFragment, TextUnit,
+    Code, Event, Filter, FilterError, Foreign, Property, PropertyKind, Replacement,
+    ReplacementPart, ResourceId, Subdocument, TextFragment, TextUnit,
 };
 
 /// How much repeated codes may add to a document, if ten times its size is less. Codes
@@ -129,6 +129,7 @@ pub fn merge(
         inner: Layer {
             filter,
             span: 0..original.len(),
+            foreign: Vec::new(),
             original: original.into(),
             edits,
         },
@@ -172,7 +173,7 @@ pub fn merge(
 struct Layers<'f, 'a> {
     outer: Vec<Layer<'f, 'a>>,
     inner: Layer<'f, 'a>,
-    /// A filter that sent an inner document without an [`Embedding`] for it.
+    /// A filter that sent an inner document without a [`Filter::embedding`] for it.
     unreadable: Option<&'static str>,
 }
 
@@ -180,6 +181,8 @@ struct Layer<'f, 'a> {
     filter: &'f dyn Filter,
     /// Where the document is in the one around it.
     span: Range<usize>,
+    /// Parts of `span` that do not belong to it.
+    foreign: Vec<Foreign>,
     original: Cow<'a, str>,
     edits: Edits,
 }
@@ -191,7 +194,9 @@ impl<'a> Layers<'_, 'a> {
         if embedding.is_none() {
             self.unreadable = Some(outer.filter.id());
         }
-        let filter = embedding.map_or(outer.filter, Embedding::filter);
+        let filter = embedding.map_or(outer.filter, |embedding| {
+            embedding.filter(&outer.original, &document.span)
+        });
         let edits = Edits {
             written: Written::default(),
             list: BTreeMap::new(),
@@ -200,6 +205,7 @@ impl<'a> Layers<'_, 'a> {
         let inner = Layer {
             filter,
             span: document.span,
+            foreign: document.foreign,
             original: document.content,
             edits,
         };
@@ -223,10 +229,19 @@ impl<'a> Layers<'_, 'a> {
         }
         let changes = inner.edits.into_list();
         if let (Some(embedding), false) = (filter.embedding(), changes.is_empty()) {
-            let content = embedding.replace(original, inner.span.clone(), &changes);
-            edits.replace(original, inner.span, false, |output| {
-                output.push_str(&content)
-            });
+            let foreign = &inner.foreign;
+            for Replacement { span, content } in
+                embedding.replace(original, inner.span, foreign, &changes)
+            {
+                edits.replace(original, span, true, |output| {
+                    for part in content {
+                        match part {
+                            ReplacementPart::Text(text) => output.push_str(&text),
+                            ReplacementPart::Copy(span) => output.push_span(span),
+                        }
+                    }
+                });
+            }
         }
     }
 }

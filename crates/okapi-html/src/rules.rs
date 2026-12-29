@@ -6,6 +6,8 @@
 
 use std::ops::{BitOr, BitOrAssign};
 
+use crate::config::{Config, Dialect};
+
 /// In the order in which an end tag is compared with open elements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleKind {
@@ -167,6 +169,7 @@ impl<'a> Exclusions<'a> {
 /// The open elements, a stack for each kind of rule.
 #[derive(Debug)]
 pub struct State<'a> {
+    dialect: Dialect,
     well_formed: bool,
     exclude_by_default: bool,
     exclusions: Exclusions<'a>,
@@ -178,9 +181,11 @@ pub struct State<'a> {
 }
 
 impl<'a> State<'a> {
-    pub fn new(well_formed: bool, exclude_by_default: bool, preserve_whitespace: bool) -> Self {
+    pub fn new(config: &Config) -> Self {
+        let exclude_by_default = config.exclude_by_default;
         Self {
-            well_formed,
+            dialect: config.dialect,
+            well_formed: config.well_formed,
             exclude_by_default,
             exclusions: Exclusions {
                 by_default: exclude_by_default,
@@ -190,7 +195,7 @@ impl<'a> State<'a> {
             inline: Vec::new(),
             groups: Vec::new(),
             units: Vec::new(),
-            whitespace: vec![("", preserve_whitespace)],
+            whitespace: vec![("", config.preserve_whitespace)],
         }
     }
 
@@ -218,6 +223,7 @@ impl<'a> State<'a> {
     pub fn open(&mut self, rule: Rule<'a>, forced: bool) {
         let Some(kind) = rule.kind else { return };
         match kind {
+            RuleKind::Inline if self.dialect == Dialect::Xml => self.inline.push(rule),
             RuleKind::Inline => {
                 let kind = match !self.inline_excluded() || forced {
                     true => RuleKind::InlineIncluded,
@@ -285,7 +291,8 @@ impl<'a> State<'a> {
     /// Leaves an element, given the rule its end tag got. `preserving` says that
     /// the element is one that preserves whitespace.
     pub fn close(&mut self, name: &str, mut rule: Option<Rule<'a>>, preserving: bool) {
-        if rule.is_some_and(|rule| rule.kind == Some(RuleKind::Inline)) {
+        let is_inline = rule.is_some_and(|rule| rule.kind == Some(RuleKind::Inline));
+        if is_inline && self.dialect == Dialect::Html {
             if self.inline_excluded() {
                 rule = self.inline_exclusions.top();
             } else {

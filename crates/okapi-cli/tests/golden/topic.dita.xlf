@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="topic.dita" source-language="en" target-language="pl" datatype="xml" okp:inputEncoding="utf-8">
+<body>
+<trans-unit id="tu1">
+<source xml:lang="en">Replacing the <bpt id="1">&lt;keyword></bpt>filter<ept id="1">&lt;/keyword></ept></source>
+<target xml:lang="pl">Replacing the <bpt id="1">&lt;keyword></bpt>filter<ept id="1">&lt;/keyword></ept></target>
+</trans-unit>
+<trans-unit id="tu2">
+<source xml:lang="en">Do this every six months &amp; after each <bpt id="1">&lt;b></bpt>storm<ept id="1">&lt;/b></ept>.</source>
+<target xml:lang="pl">Do this every six months &amp; after each <bpt id="1">&lt;b></bpt>storm<ept id="1">&lt;/b></ept>.</target>
+</trans-unit>
+<trans-unit id="tu3" restype="x-content">
+<source xml:lang="en">Service staff</source>
+<target xml:lang="pl">Service staff</target>
+</trans-unit>
+<trans-unit id="tu4">
+<source xml:lang="en">You need a new filter — see <bpt id="1">&lt;xref href="parts.dita#parts/filter"></bpt>the list of parts<ept id="1">&lt;/xref></ept>.</source>
+<target xml:lang="pl">You need a new filter — see <bpt id="1">&lt;xref href="parts.dita#parts/filter"></bpt>the list of parts<ept id="1">&lt;/xref></ept>.</target>
+</trans-unit>
+<trans-unit id="tu5">
+<source xml:lang="en">Turn the <bpt id="1">&lt;uicontrol></bpt>Main switch<ept id="1">&lt;/uicontrol></ept> off.</source>
+<target xml:lang="pl">Turn the <bpt id="1">&lt;uicontrol></bpt>Main switch<ept id="1">&lt;/uicontrol></ept> off.</target>
+</trans-unit>
+<trans-unit id="tu6" restype="x-othertype">
+<source xml:lang="en">Hot surface</source>
+<target xml:lang="pl">Hot surface</target>
+</trans-unit>
+<trans-unit id="tu7">
+<source xml:lang="en">Wait <ph id="1">&lt;ph translate="no">10&amp;#160;min&lt;/ph></ph> before you go on.</source>
+<target xml:lang="pl">Wait <ph id="1">&lt;ph translate="no">10&amp;#160;min&lt;/ph></ph> before you go on.</target>
+</trans-unit>
+<trans-unit id="tu8">
+<source xml:lang="en">Open the cover<ph id="1">&lt;?rev 2.1?></ph> with <bpt id="2">&lt;menucascade></bpt><bpt id="3">&lt;uicontrol></bpt>Service<ept id="3">&lt;/uicontrol></ept><bpt id="4">&lt;uicontrol></bpt>Open<ept id="4">&lt;/uicontrol></ept><ept id="2">&lt;/menucascade></ept>.</source>
+<target xml:lang="pl">Open the cover<ph id="1">&lt;?rev 2.1?></ph> with <bpt id="2">&lt;menucascade></bpt><bpt id="3">&lt;uicontrol></bpt>Service<ept id="3">&lt;/uicontrol></ept><bpt id="4">&lt;uicontrol></bpt>Open<ept id="4">&lt;/uicontrol></ept><ept id="2">&lt;/menucascade></ept>.</target>
+</trans-unit>
+<trans-unit id="tu9">
+<source xml:lang="en">open --cover wait 5</source>
+<target xml:lang="pl">open --cover wait 5</target>
+</trans-unit>
+<trans-unit id="tu10">
+<source xml:lang="en">Take the filter out.</source>
+<target xml:lang="pl">Take the filter out.</target>
+</trans-unit>
+<trans-unit id="tu11">
+<source xml:lang="en"><bpt id="1">&lt;alt></bpt>A hand with the old filter<ept id="1">&lt;/alt></ept></source>
+<target xml:lang="pl"><bpt id="1">&lt;alt></bpt>A hand with the old filter<ept id="1">&lt;/alt></ept></target>
+</trans-unit>
+<trans-unit id="tu12">
+<source xml:lang="en">Order it at <ph id="1">&lt;xref href="https://example.com/?a=1&amp;amp;b=2" scope="external"/></ph> or <ph id="2">&lt;!-- check --></ph> ask.</source>
+<target xml:lang="pl">Order it at <ph id="1">&lt;xref href="https://example.com/?a=1&amp;amp;b=2" scope="external"/></ph> or <ph id="2">&lt;!-- check --></ph> ask.</target>
+</trans-unit>
+</body>
+</file>
+</xliff>

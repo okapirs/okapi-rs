@@ -21,21 +21,31 @@ enum Identifier {
 /// begin with this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Section {
-    group: Option<u32>,
+    parent: SectionParent,
     number: u32,
 }
 
+/// What a [`Section`] belongs to in the outer document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SectionParent {
+    Document,
+    /// The group with this number.
+    Group(u32),
+    /// The text unit with this number.
+    TextUnit(u32),
+}
+
 impl Section {
-    /// The section in the group with the number `group`, if it is in one. `number`
-    /// counts the sections of the whole outer document.
-    pub const fn new(group: Option<u32>, number: u32) -> Self {
-        Self { group, number }
+    /// `number` counts the sections of the whole outer document.
+    pub const fn new(parent: SectionParent, number: u32) -> Self {
+        Self { parent, number }
     }
 
     fn write_parent(self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.group {
-            Some(group) => write!(f, "sg{group}"),
-            None => f.write_str("sd1"),
+        match self.parent {
+            SectionParent::Document => f.write_str("sd1"),
+            SectionParent::Group(group) => write!(f, "sg{group}"),
+            SectionParent::TextUnit(unit) => write!(f, "tu{unit}"),
         }
     }
 }
@@ -333,9 +343,19 @@ pub struct Subdocument<'a> {
     pub name: Cow<'a, str>,
     /// Where it sits in the outer document.
     pub span: Range<usize>,
+    /// Parts of `span` that do not belong to it, in order.
+    pub foreign: Vec<Foreign>,
     /// Its content without the escapes of the outer document. The spans of its units
     /// are places in here.
     pub content: Cow<'a, str>,
+}
+
+/// A part of the outer document in the middle of a [`Subdocument`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Foreign {
+    pub span: Range<usize>,
+    /// What stands for it in [`Subdocument::content`]. Can be empty.
+    pub marker: String,
 }
 
 impl Subdocument<'_> {
