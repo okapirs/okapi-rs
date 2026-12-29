@@ -46,6 +46,8 @@ and 44 seconds** and okapi-rs **51 seconds**. That is about a seventh of the tim
 | Merge 1,000 JSON files | 17.4 s | 2.5 s | 15.0 s | 7× |
 | Extract 1,000 HTML files | 19.6 s | 1.3 s | 18.3 s | 15× |
 | Merge 1,000 HTML files | 31.4 s | 3.6 s | 27.8 s | 9× |
+| Extract 1,000 DITA files | 11.6 s | 0.94 s | 10.7 s | 12× |
+| Merge 1,000 DITA files | 22.0 s | 3.5 s | 18.4 s | 6× |
 | Extract 1,000 DOCX files | 38.8 s | 3.4 s | 35.3 s | 11× |
 | Merge 1,000 DOCX files | 70.5 s | 14.3 s | 56.2 s | 5× |
 | Extract 1,000 XLSX files | 28.9 s | 3.2 s | 25.7 s | 9× |
@@ -59,7 +61,7 @@ disk, median of three runs or more on an Intel Core i7-4790 with Okapi 1.49.0-SN
 starts and warms up only once. okapi-rs extracts them in one process and starts a new one for each
 merge. For a single file, most of Okapi's time is the start of the JVM.
 
-All 5,000 XLIFF files were identical. The merged files are not, because okapi-rs keeps the formatting
+All 6,000 XLIFF files were identical. The merged files are not, because okapi-rs keeps the formatting
 of the original and Okapi does not. To repeat the measurements, run
 [`batch.py`](oracle/bench/batch.py), with 1 as the number of files for the single file.
 
@@ -188,9 +190,11 @@ configuration. The other seven are not in UTF-8 and say so, which okapi-rs belie
 Tikal does not: told the encoding with `-ie`, it gives the same XLIFF for these too.
 
 All of the 1,700 different XML and DITA files there give the same XLIFF in the four
-configurations tried with each of them, and so does a sample of 113 in all others. The merged strings
-are the same too, except where Okapi loses text that is inside another text, or whitespace that
-`xml:space` asks to keep.
+configurations tried with each of them, and so does a sample of 113 in all others, but for two files
+on which a pattern in one configuration never ends in Okapi. The merged strings are the same too,
+except where Okapi loses text that is inside another text, or whitespace that `xml:space` asks to
+keep. Of 90 random files, valid and broken, every merged one says what the translation does from
+okapi-rs, and 40 from Okapi.
 
 Of the 592 different DOCX files there that Tikal can read, 590 give the same XLIFF in every
 configuration. The other two have private use characters in their text that Okapi needs for itself
