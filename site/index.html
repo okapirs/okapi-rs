@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>okapi-rs: localization filters in Rust</title>
+<meta name="description" content="okapi-rs takes the translatable text out of JSON, HTML, Word, Excel and PowerPoint files as XLIFF 1.2 and puts the translation back. An independent Rust port, not affiliated with the Okapi Framework.">
+<link rel="canonical" href="{{url}}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#2a120c">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="okapi-rs">
+<meta property="og:title" content="okapi-rs: localization filters in Rust">
+<meta property="og:description" content="Takes the text out of a document as XLIFF and puts the translation back. An independent port, not affiliated with the Okapi Framework.">
+<meta property="og:url" content="{{url}}">
+<meta property="og:image" content="{{url}}social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The okapi-rs logo, the head of an okapi between white stripes, and the words: Takes the text out. Puts the translation back.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-48.png" sizes="48x48" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preload" href="fonts/recursive-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<aside class="notice" aria-label="Independent project"><span>okapi-rs is an independent port and is not affiliated with the Okapi Framework.</span>
+<span>Looking for the original? Go to <a href="https://okapiframework.org/">okapiframework.org</a></span></aside>
+
+<header class="hero">
+  <a class="brand" href="./"><img src="icon.svg" width="44" height="44" alt="">okapi-rs</a>
+  <nav aria-label="Page">
+    <a href="#time">Time saved</a>
+    <a href="#formats">Formats</a>
+    <a href="#start">Quick start</a>
+    <a href="#compatibility">Compatibility</a>
+    <a href="#library">Library</a>
+  </nav>
+  <button class="theme" type="button" hidden>Dark theme</button>
+</header>
+
+<main id="main" tabindex="-1">
+<div class="hero intro">
+  <div>
+    <h1>okapi-rs takes the text out and puts the translation back</h1>
+    <p>A library and command line tool in Rust, ported from the localization filters of the Okapi Framework.
+    It covers JSON, HTML, DOCX, XLSX and PPTX, writes the same XLIFF 1.2 and needs about {{total_part}} of the time.</p>
+    <p class="actions"><a class="button" href="#start">Install okapi-rs</a> <a href="{{repo}}">Source on GitHub</a></p>
+  </div>
+
+  <fieldset class="demo">
+    <legend class="sr">The example document</legend>
+    <input class="sr" type="radio" name="demo" id="demo-original" checked><label for="demo-original">Original</label>
+    <input class="sr" type="radio" name="demo" id="demo-xliff"><label for="demo-xliff">XLIFF</label>
+    <input class="sr" type="radio" name="demo" id="demo-translated"><label for="demo-translated">In Polish</label>
+    <div class="views">
+      <figure><pre><code>{{demo_original}}</code></pre>
+      <figcaption>The stripes are what okapi-rs takes out of this page.</figcaption></figure>
+      <figure><pre class="small"><code>{{demo_xliff}}</code></pre>
+      <figcaption>One of the three texts as a translator gets it. The tags travel as codes.</figcaption></figure>
+      <figure><pre><code>{{demo_translated}}</code></pre>
+      <figcaption>Only the stripes changed. The odd spacing, the missing quotes and the comment are still there.</figcaption></figure>
+    </div>
+  </fieldset>
+</div>
+
+<section id="time">
+  <h2>{{total_okapi}} of work, done in {{total_okapi_rs}}</h2>
+  <div>
+    <p class="lead">That is how long it takes Okapi and okapi-rs to extract and merge 1,000 files each of JSON, HTML, DOCX, XLSX and PPTX.
+    You get {{total_saved}} back every time the job runs.</p>
+
+    <div class="chart">
+      <h3>Seconds to process 1,000 files of 25 KB</h3>
+      <div class="legend"><span class="okapi">Okapi (Tikal)</span><span class="okapi_rs">okapi-rs</span>
+      <button type="button" class="replay" hidden>Replay in real time</button></div>
+      {{bars}}
+    </div>
+
+    <h3>How it was measured</h3>
+    <p>From disk to disk, the median of three runs or more on an {{cpu}}, with Okapi {{okapi_version}} and {{java}}.
+    Tikal, Okapi’s command line tool, gets all files at once, so it starts and warms up only once.
+    okapi-rs extracts them in one process and starts a new one for each merge.
+    Office files are compressed: 25 KB is 230 KB of XML for DOCX, 155 KB for XLSX and 83 KB for PPTX.</p>
+    <p>All 5,000 XLIFF files were identical. The merged files are not, because okapi-rs
+    <a href="#compatibility">keeps the formatting of the original</a>.
+    These are five formats on one machine, which says nothing about other filters.
+    You can <a href="{{repo}}/tree/main/oracle/bench">repeat the measurements</a>.</p>
+
+    <details>
+      <summary>JSON and HTML: one file, memory, and the filters alone</summary>
+      <p>Extracting a single HTML file takes Okapi 1.0 s, most of it to start the JVM, and okapi-rs 0.003 s.
+      On a file of 1 MB, Tikal uses 289 MB of memory for JSON and 350 MB for HTML. okapi-rs uses 7 MB and 9 MB.</p>
+      <p>The table leaves out disk and startup: to XLIFF in memory, on one thread, with Okapi measured after the JVM has warmed up.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Times of the filters alone"><table class="numbers">{{in_memory}}</table></div>
+    </details>
+  </div>
+</section>
+
+<section id="formats">
+  <h2>What works today</h2>
+  <div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Supported formats"><table>{{formats}}</table></div>
+    <div class="columns">
+      <div><h3>A good fit</h3>
+      <p>You run Okapi filters on many files and wait for them, or you build a translation tool and want
+      a small library without a JVM. It reads your Okapi filter configurations. A few options for Office files are missing, and you get an error if one of them is on.</p></div>
+      <div><h3>Better with the original</h3>
+      <p>You need more formats, pipelines or tools with a window.
+      The <a href="https://okapiframework.org/">Okapi Framework</a> has had years of work on all of them.
+      okapi-rs is an experiment that asks how fast its filters can be.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="start" class="band">
+  <h2>Quick start</h2>
+  <div>
+    <ol>
+      <li><h3>Install</h3>
+      <p>You need Rust 1.88 or later.</p>
+      <pre tabindex="0" class="command"><code>git clone {{repo}}
+cd okapi-rs
+cargo install --path crates/okapi-cli</code></pre></li>
+      <li><h3>Extract</h3>
+      <p>This writes <code>page.html.xlf</code>, here from English to Polish.</p>
+      <pre tabindex="0" class="command"><code>okapi-rs extract page.html -sl en -tl pl</code></pre></li>
+      <li><h3>Translate</h3>
+      <p>Fill in the <code>&lt;target&gt;</code> elements, by hand or with any tool that reads XLIFF 1.2.</p></li>
+      <li><h3>Merge</h3>
+      <p>This writes <code>page.out.html</code>.</p>
+      <pre tabindex="0" class="command"><code>okapi-rs merge page.html page.html.xlf</code></pre></li>
+    </ol>
+    <p>The same commands work for JSON, DOCX, XLSX and PPTX files.</p>
+    <p>Have an Okapi filter configuration? Pass it with <code>-c</code> and the name of the <code>.fprm</code> file.
+    Run <code>okapi-rs</code> alone to see all options.</p>
+  </div>
+</section>
+
+<section id="how">
+  <h2>How it works</h2>
+  <div>
+    <p class="lead">Most of the speed comes from not copying. okapi-rs only notes which bytes of the document each text came from.</p>
+    <figure class="bytes">
+      <p><b>page.html</b> {{original_size}} bytes</p>
+      <div class="strip" aria-hidden="true">{{strip_original}}</div>
+      <p><b>Extract</b> takes out the texts and the language</p>
+      <div class="strip" aria-hidden="true">{{strip_texts}}</div>
+      <p><b>page.out.html</b> {{translated_size}} bytes</p>
+      <div class="strip" aria-hidden="true">{{strip_translated}}</div>
+      <figcaption>The example from the top of this page, to scale. Orange is text and the language code.
+      The other {{copied_size}} bytes are the same before and after.</figcaption>
+    </figure>
+    <p>Okapi keeps everything around the text in skeleton objects and builds the document again from them.
+    That is more general, and it costs time and memory.</p>
+  </div>
+</section>
+
+<section id="compatibility">
+  <h2>Checked against Okapi, byte for byte</h2>
+  <div>
+    <p class="lead">A script runs Tikal and okapi-rs on the same files, compares the XLIFF byte for byte and the merged texts one by one.
+    It covers Okapi’s own test files and random ones, valid and broken.</p>
+    <h3>XLIFF from the files in Okapi’s repository</h3>
+    <div class="scroll" tabindex="0" role="region" aria-label="Files with the same XLIFF"><table class="same">{{same_xliff}}</table></div>
+    <p>A file counts as the same only if it is in every configuration tested. For Office files, these are the ones that Tikal can read.</p>
+
+    <h3>Merged HTML</h3>
+    <p>Okapi builds the page again, and okapi-rs copies it. That shows in the result:</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Differences in merged HTML"><table>
+      <thead><tr><th scope="col">In the original</th><th scope="col">Okapi</th><th scope="col">okapi-rs</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Whitespace</th><td>Collapses it</td><td>Keeps it outside translated text</td></tr>
+        <tr><th scope="row">Attributes without quotes</th><td>Adds quotes</td><td>Keeps them as they are</td></tr>
+        <tr><th scope="row">No <code>&lt;meta&gt;</code> tag</th><td>Adds one</td><td>Adds nothing</td></tr>
+        <tr><th scope="row">Badly nested tags</th><td>Can move or drop them</td><td>Keeps them</td></tr>
+      </tbody>
+    </table></div>
+    <p>One thing does move. Something inside a text that is not part of it, such as a CDATA section, ends up after the text once that is translated.</p>
+
+    <h3>Merged Office files</h3>
+    <p>okapi-rs writes only what the translation changes and copies everything else. Two things may surprise you.
+    In a translated paragraph of a DOCX file, tracked changes are accepted.
+    In an XLSX file, the name of a table column follows its header, also in formulas, because Excel would not open the file otherwise.</p>
+
+    <h3>Other differences</h3>
+    <p>Nearly all of them are places where Okapi loses data or fails. In JSON, for example, control characters become inline codes, so the XLIFF stays valid.
+    The full lists are in the documentation of the filters for
+    <a href="{{repo}}/blob/main/crates/okapi-json/src/lib.rs">JSON</a>,
+    <a href="{{repo}}/blob/main/crates/okapi-html/src/lib.rs">HTML</a> and
+    <a href="{{repo}}/blob/main/crates/okapi-openxml/src/lib.rs">Office files</a>.</p>
+  </div>
+</section>
+
+<section id="library">
+  <h2>Use it as a library</h2>
+  <div>
+    <p class="lead">Each filter is a crate of its own, without a JVM and without <code>unsafe</code> code.
+    Implement the <code>Filter</code> trait to add a format.</p>
+    <pre tabindex="0" class="command"><code>cargo add --git {{repo}} okapi-core okapi-html</code></pre>
+    <pre tabindex="0"><code>use okapi_core::{Event, Filter};
+use okapi_html::HtmlFilter;
+
+fn main() -> Result&lt;(), okapi_core::FilterError> {
+    let page = "&lt;h1>Hello&lt;/h1>&lt;p>An &lt;b>okapi&lt;/b> is not a zebra.&lt;/p>";
+    HtmlFilter::default().extract(page, &amp;mut |event| {
+        if let Event::TextUnit(unit) = event {
+            println!("{}: {}", unit.id, unit.source.text);
+        }
+    })
+}</code></pre>
+    <p>It prints:</p>
+    <pre tabindex="0" class="output"><code>tu1: Hello
+tu2: An okapi is not a zebra.</code></pre>
+    <p><code>okapi_xliff::extract</code> writes the XLIFF, <code>okapi_xliff::read</code> reads the translated one, and
+    <code>okapi_core::merge</code> puts it back into the document.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <svg viewBox="78 74 50 54" aria-hidden="true"><path d="M134 84Q114 82 98 92M134 100Q112 97 92 108M134 116Q110 113 88 123"/></svg>
+  <div>
+    <p><b>okapi-rs</b> is a port of parts of the <a href="https://okapiframework.org/">Okapi Framework</a>, made independently of that project. Thanks to its contributors, whose work it builds on.</p>
+    <p>Apache License 2.0, like Okapi. <a href="{{repo}}">Source</a>, <a href="{{repo}}/blob/main/LICENSE">license</a> and <a href="{{repo}}/blob/main/NOTICE">notices</a>. This page sets no cookies and does not track you.</p>
+  </div>
+</footer>
+</body>
+</html>
