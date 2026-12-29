@@ -1,0 +1,6 @@
+#v1
+bInExcludeHighlightMode.b=false
+tsWordHighlightColors.i=3
+hlt0=Yellow
+hlt1=none
+hlt2=red

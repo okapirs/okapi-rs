@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="page.html" source-language="en" target-language="pl" datatype="html" okp:inputEncoding="utf-8">
+<body>
+<trans-unit id="tu1" restype="x-title">
+<source xml:lang="en">Autumn timetable</source>
+<target xml:lang="pl">Autumn timetable</target>
+</trans-unit>
+<trans-unit id="tu2" restype="x-content">
+<source xml:lang="en">When the trains &amp; buses run</source>
+<target xml:lang="pl">When the trains &amp; buses run</target>
+</trans-unit>
+<trans-unit id="tu3" resname="top-id" restype="x-h1">
+<source xml:lang="en">Autumn timetable</source>
+<target xml:lang="pl">Autumn timetable</target>
+</trans-unit>
+<trans-unit id="tu5" restype="x-title">
+<source xml:lang="en">A "tip"</source>
+<target xml:lang="pl">A "tip"</target>
+</trans-unit>
+<trans-unit id="tu6" restype="x-title">
+<source xml:lang="en">All trains</source>
+<target xml:lang="pl">All trains</target>
+</trans-unit>
+<trans-unit id="tu4" restype="x-paragraph">
+<source xml:lang="en">From <bpt id="1">&lt;b></bpt>1 October<ept id="1">&lt;/b></ept> the <bpt id="2">[#$dp10]</bpt>trains<ept id="2">&lt;/a></ept> run every 20 minutes…</source>
+<target xml:lang="pl">From <bpt id="1">&lt;b></bpt>1 October<ept id="1">&lt;/b></ept> the <bpt id="2">[#$dp10]</bpt>trains<ept id="2">&lt;/a></ept> run every 20 minutes…</target>
+</trans-unit>
+<trans-unit id="tu7" restype="x-paragraph">
+<source xml:lang="en">Overlapping <bpt id="1">&lt;b></bpt>bold <bpt id="2">&lt;i></bpt>and<ept id="1">&lt;/b></ept> italic<ept id="2">&lt;/i></ept>, unclosed <it id="3" pos="open">&lt;em></it>emphasis, <ph id="4">&lt;br></ph>a break and <ph id="5">&lt;span translate="no">Kraków &lt;u>Główny&lt;/u>&lt;/span></ph>.</source>
+<target xml:lang="pl">Overlapping <bpt id="1">&lt;b></bpt>bold <bpt id="2">&lt;i></bpt>and<ept id="1">&lt;/b></ept> italic<ept id="2">&lt;/i></ept>, unclosed <it id="3" pos="open">&lt;em></it>emphasis, <ph id="4">&lt;br></ph>a break and <ph id="5">&lt;span translate="no">Kraków &lt;u>Główny&lt;/u>&lt;/span></ph>.</target>
+</trans-unit>
+<trans-unit id="tu8" restype="x-li">
+<source xml:lang="en">One</source>
+<target xml:lang="pl">One</target>
+</trans-unit>
+<trans-unit id="tu9" restype="x-li">
+<source xml:lang="en">Two <ph id="1">&lt;!-- inline --></ph> and a half</source>
+<target xml:lang="pl">Two <ph id="1">&lt;!-- inline --></ph> and a half</target>
+</trans-unit>
+<trans-unit id="tu10" restype="x-li">
+<source xml:lang="en">Nested</source>
+<target xml:lang="pl">Nested</target>
+</trans-unit>
+<trans-unit id="tu11">
+<source xml:lang="en">after the list</source>
+<target xml:lang="pl">after the list</target>
+</trans-unit>
+<trans-unit id="tu13" restype="x-alt">
+<source xml:lang="en">Map of the lines</source>
+<target xml:lang="pl">Map of the lines</target>
+</trans-unit>
+<trans-unit id="tu12">
+<source xml:lang="en"><ph id="1">[#$dp16]</ph> 5 &lt; 6 © 2026 &amp;unknown; <ph id="2">&lt;?php echo 1 ?></ph></source>
+<target xml:lang="pl"><ph id="1">[#$dp16]</ph> 5 &lt; 6 © 2026 &amp;unknown; <ph id="2">&lt;?php echo 1 ?></ph></target>
+</trans-unit>
+<trans-unit id="tu14" restype="x-pre" xml:space="preserve">
+<source xml:lang="en">
+  keep   this
+    as it is </source>
+<target xml:lang="pl">
+  keep   this
+    as it is </target>
+</trans-unit>
+<trans-unit id="tu16" restype="x-value">
+<source xml:lang="en">Search</source>
+<target xml:lang="pl">Search</target>
+</trans-unit>
+<trans-unit id="tu15">
+<source xml:lang="en"><ph id="1">&lt;input type="submit" [#$tu16]&gt;</ph> <ph id="2">&lt;input type="hidden" value="no"></ph></source>
+<target xml:lang="pl"><ph id="1">&lt;input type="submit" [#$tu16]&gt;</ph> <ph id="2">&lt;input type="hidden" value="no"></ph></target>
+</trans-unit>
+</body>
+</file>
+</xliff>

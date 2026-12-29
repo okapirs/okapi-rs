@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="xl/sharedStrings.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<group id="NFF893ABB-sg1" resname="Prices">
+<group id="NDF4B5EBD-sg1" resname="1">
+<trans-unit id="NEB8DBD55-tu1" resname="Prices!A1" xml:space="preserve">
+<source xml:lang="en">Product</source>
+<target xml:lang="pl">Product</target>
+</trans-unit>
+<trans-unit id="NEB8DBD55-tu2" resname="Prices!B1" xml:space="preserve">
+<source xml:lang="en">Price</source>
+<target xml:lang="pl">Price</target>
+</trans-unit>
+</group>
+<group id="NDF4B5EBD-sg2" resname="2">
+<trans-unit id="NEB8DBD55-tu3" resname="Prices!A2" xml:space="preserve">
+<source xml:lang="en">Fresh <bpt id="1">&lt;run1></bpt>apples<ept id="1">&lt;/run1></ept> &amp; pears</source>
+<target xml:lang="pl">Fresh <bpt id="1">&lt;run1></bpt>apples<ept id="1">&lt;/run1></ept> &amp; pears</target>
+</trans-unit>
+</group>
+<group id="NDF4B5EBD-sg3" resname="3">
+</group>
+<group id="NDF4B5EBD-sg4" resname="4">
+<trans-unit id="NEB8DBD55-tu4" resname="Prices!A4" xml:space="preserve">
+<source xml:lang="en">東京</source>
+<target xml:lang="pl">東京</target>
+</trans-unit>
+</group>
+<group id="NDF4B5EBD-sg6" resname="6">
+<trans-unit id="NEB8DBD55-tu5" resname="Prices!A6" xml:space="preserve">
+<source xml:lang="en">Product</source>
+<target xml:lang="pl">Product</target>
+</trans-unit>
+</group>
+</group>
+<group id="NFF893ABB-sg2" resname="It's &amp; more">
+<group id="NE220028F-sg1" resname="1">
+<trans-unit id="NEB8DBD55-tu6" resname="It's &amp; more!B1" xml:space="preserve">
+<source xml:lang="en">plain value</source>
+<target xml:lang="pl">plain value</target>
+</trans-unit>
+<trans-unit id="NEB8DBD55-tu7" resname="It's &amp; more!AA1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>own<ept id="1">&lt;/run1></ept> string</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>own<ept id="1">&lt;/run1></ept> string</target>
+</trans-unit>
+</group>
+<group id="NE220028F-sg2" resname="3">
+<trans-unit id="NEB8DBD55-tu8" resname="It's &amp; more!B3" xml:space="preserve">
+<source xml:lang="en"> two
+lines </source>
+<target xml:lang="pl"> two
+lines </target>
+</trans-unit>
+</group>
+</group>
+<group id="NFF893ABB-sg3" resname="Lists">
+<group id="ND06ACD32-sg1" resname="1">
+<trans-unit id="NEB8DBD55-tu9" resname="Lists!A1" xml:space="preserve">
+<source xml:lang="en">shown elsewhere</source>
+<target xml:lang="pl">shown elsewhere</target>
+</trans-unit>
+</group>
+<group id="ND06ACD32-sg2" resname="9">
+</group>
+</group>
+</body>
+</file>
+<file original="xl/comments1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="NF91ACB8B-tu1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>me:<ept id="1">&lt;/run1></ept>
+a comment</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>me:<ept id="1">&lt;/run1></ept>
+a comment</target>
+</trans-unit>
+</body>
+</file>
+<file original="xl/charts/chart1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="ND5AF10A5-tu1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>Sales<ept id="1">&lt;/run1></ept> per year</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>Sales<ept id="1">&lt;/run1></ept> per year</target>
+</trans-unit>
+</body>
+</file>
+<file original="docProps/core.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="tu1" xml:space="preserve">
+<source xml:lang="en">Price list</source>
+<target xml:lang="pl">Price list</target>
+</trans-unit>
+<trans-unit id="tu2" xml:space="preserve">
+<source xml:lang="en">me</source>
+<target xml:lang="pl">me</target>
+</trans-unit>
+</body>
+</file>
+<file original="xl/worksheets/sheet1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+</body>
+</file>
+<file original="xl/worksheets/sheet2.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+</body>
+</file>
+<file original="xl/worksheets/sheet3.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+</body>
+</file>
+</xliff>

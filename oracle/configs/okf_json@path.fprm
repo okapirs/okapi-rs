@@ -1,0 +1,4 @@
+#v1
+extractIsolatedStrings.b=true
+useFullKeyPath.b=true
+useLeadingSlashOnKeyPath.b=false

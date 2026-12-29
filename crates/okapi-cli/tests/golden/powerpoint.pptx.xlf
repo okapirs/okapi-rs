@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="ppt/slideMasters/slideMaster1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="NA6E759BB-tu1" xml:space="preserve">
+<source xml:lang="en">😀a<bpt id="1">&lt;run1></bpt>Click to edit<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">😀a<bpt id="1">&lt;run1></bpt>Click to edit<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="NA6E759BB-tu2" xml:space="preserve">
+<source xml:lang="en">😀Click to edit<bpt id="1">&lt;run1></bpt>1<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">😀Click to edit<bpt id="1">&lt;run1></bpt>1<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="NA6E759BB-tu3" xml:space="preserve">
+<source xml:lang="en">it’s</source>
+<target xml:lang="pl">it’s</target>
+</trans-unit>
+<trans-unit id="NA6E759BB-tu4" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt> a<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt> two 日本<ept id="2">&lt;/run2></ept>a
+b<ph id="3">&lt;tags3/></ph>y</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt> a<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt> two 日本<ept id="2">&lt;/run2></ept>a
+b<ph id="3">&lt;tags3/></ph>y</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slideLayouts/slideLayout2.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+</body>
+</file>
+<file original="ppt/notesMasters/notesMaster1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+</body>
+</file>
+<file original="ppt/slides/slide2.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="NC00351BC-tu1" xml:space="preserve">
+<source xml:lang="en">שלום
+</source>
+<target xml:lang="pl">שלום
+</target>
+</trans-unit>
+<trans-unit id="NC00351BC-tu2" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>a
+bשלום<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>a<ept id="2">&lt;/run2></ept>Hello Hello</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>a
+bשלום<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>a<ept id="2">&lt;/run2></ept>Hello Hello</target>
+</trans-unit>
+<trans-unit id="NC00351BC-tu3" xml:space="preserve">
+<source xml:lang="en">zażółća</source>
+<target xml:lang="pl">zażółća</target>
+</trans-unit>
+<trans-unit id="NC00351BC-tu5" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>5 &lt; 6<ph id="2">&lt;tags2/></ph><ept id="1">&lt;/run1></ept>y</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>5 &lt; 6<ph id="2">&lt;tags2/></ph><ept id="1">&lt;/run1></ept>y</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/notesSlides/notesSlide2.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="ND1ECCD3C-tu1" xml:space="preserve">
+<source xml:lang="en">zażółća
+b<bpt id="1">&lt;run1></bpt> <ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">zażółća
+b<bpt id="1">&lt;run1></bpt> <ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="ND1ECCD3C-tu2" xml:space="preserve">
+<source xml:lang="en"> <bpt id="1">&lt;run1></bpt>it’s<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>😀x<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt> two  two <ept id="3">&lt;/run3></ept></source>
+<target xml:lang="pl"> <bpt id="1">&lt;run1></bpt>it’s<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>😀x<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt> two  two <ept id="3">&lt;/run3></ept></target>
+</trans-unit>
+</body>
+</file>
+<file original="docProps/core.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="tu1" xml:space="preserve">
+<source xml:lang="en">R&amp;D</source>
+<target xml:lang="pl">R&amp;D</target>
+</trans-unit>
+<trans-unit id="tu2" xml:space="preserve">
+<source xml:lang="en">Me</source>
+<target xml:lang="pl">Me</target>
+</trans-unit>
+</body>
+</file>
+</xliff>

@@ -1,0 +1,37 @@
+# Groups, identifiers, whitespace rules and the options that are off by default.
+assumeWellformed: true
+preserve_whitespace: false
+inlineCdata: true
+referenceCodeDisplayText: true
+skipEncodingDeclaration: true
+
+attributes:
+  id: {ruleTypes: [ATTRIBUTE_ID], onlyTheseElements: [p, div, li, b]}
+  title: {ruleTypes: [ATTRIBUTE_TRANS], allElementsExcept: [i]}
+  'xml:.*': {ruleTypes: [ATTRIBUTE_WRITABLE]}
+  'xml:space':
+    ruleTypes: [ATTRIBUTE_PRESERVE_WHITESPACE]
+    preserve: ['xml:space', EQUALS, preserve]
+    default: ['xml:space', EQUALS, default]
+
+elements:
+  div: {ruleTypes: [GROUP], elementType: division}
+  ul: {ruleTypes: [GROUP], idAttributes: [class]}
+  table: {ruleTypes: [GROUP], translatableAttributes: [summary]}
+  p: {ruleTypes: [TEXTUNIT], elementType: paragraph}
+  li: {ruleTypes: [TEXTUNIT], translatableAttributes: [value]}
+  td: {ruleTypes: [TEXTUNIT], conditions: [class, NOT_EQUALS, [a, 'yes']]}
+  h1: {ruleTypes: [TEXTUNIT]}
+  pre: {ruleTypes: [TEXTUNIT, PRESERVE_WHITESPACE]}
+  code: {ruleTypes: [INLINE, PRESERVE_WHITESPACE]}
+  b: {ruleTypes: [INLINE], elementType: bold}
+  i: {ruleTypes: [INLINE]}
+  a: {ruleTypes: [INLINE], writableLocalizableAttributes: [href], translatableAttributes: {alt: [href, MATCHES, '.*html.*']}}
+  br: {ruleTypes: [INLINE]}
+  img: {ruleTypes: [INLINE], translatableAttributes: [alt]}
+  span: {ruleTypes: [INLINE]}
+  font: {ruleTypes: [INLINE_EXCLUDED], conditions: [class, EQUALS, a]}
+  '.*': {ruleTypes: [EXCLUDE], conditions: [translate, EQUALS, 'no']}
+  '.+': {ruleTypes: [INCLUDE], conditions: [translate, EQUALS, 'yes']}
+  script: {ruleTypes: [EXCLUDE]}
+  style: {ruleTypes: [EXCLUDE]}

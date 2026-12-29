@@ -1,0 +1,11 @@
+{
+  "id": "page",
+  "title": "Hello <b>world</b> {name}",
+  "note": "Shown \"first\" & last",
+  "author": "A > B",
+  "sections": [
+    { "id": "one", "max": 25, "text": "First\nline" },
+    { "text": { "one": "%d file", "other": "%d files" }, "max": 40, "author": "C" },
+    { "text": "No metadata" }
+  ]
+}

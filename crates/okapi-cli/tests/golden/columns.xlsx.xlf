@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="xl/sharedStrings.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@columns.fprm">
+<body>
+<group id="NFF893ABB-sg1" resname="R&amp;D">
+<group id="NC9751D77-sg1" resname="11">
+<trans-unit id="NEB8DBD55-tu1" resname="R&amp;D!D11" xml:space="preserve">
+<source xml:lang="en">日本“q”R&amp;D<bpt id="1">&lt;run1></bpt> Amount<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>Helloworld<ept id="2">&lt;/run2></ept></source>
+<target xml:lang="pl">日本“q”R&amp;D<bpt id="1">&lt;run1></bpt> Amount<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>Helloworld<ept id="2">&lt;/run2></ept></target>
+</trans-unit>
+</group>
+</group>
+<group id="NFF893ABB-sg2" resname="My sheet">
+<group id="N99B47664-sg1" resname="3">
+<trans-unit id="NEB8DBD55-tu2" resname="My sheet!B3" xml:space="preserve">
+<source xml:lang="en"> two a
+b</source>
+<target xml:lang="pl">{name}</target>
+</trans-unit>
+</group>
+<group id="N99B47664-sg2" resname="11">
+<trans-unit id="NEB8DBD55-tu3" resname="My sheet!B11" xml:space="preserve">
+<source xml:lang="en">日本“q”R&amp;D<bpt id="1">&lt;run1></bpt> Amount<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>Helloworld<ept id="2">&lt;/run2></ept></source>
+<target xml:lang="pl"> two <bpt id="3">&lt;run3></bpt>a
+b<ept id="3">&lt;/run3></ept></target>
+</trans-unit>
+</group>
+</group>
+<group id="NFF893ABB-sg3" resname="Sheet1">
+<group id="NECDCFC55-sg1" resname="8">
+<trans-unit id="NEB8DBD55-tu4" resname="Sheet1!Z8" xml:space="preserve">
+<source xml:lang="en">{name}</source>
+<target xml:lang="pl">{name}</target>
+</trans-unit>
+<trans-unit id="NEB8DBD55-tu5" resname="Sheet1!AA8" xml:space="preserve">
+<source xml:lang="en">😀1R&amp;D</source>
+<target xml:lang="pl">😀1R&amp;D</target>
+</trans-unit>
+</group>
+</group>
+<group id="NFF893ABB-sg4" resname="Zażółć">
+<group id="NACB0CD5C-sg1" resname="1">
+<trans-unit id="NEB8DBD55-tu6" resname="Zażółć!AA1" xml:space="preserve">
+<source xml:lang="en">日本</source>
+<target xml:lang="pl">日本</target>
+</trans-unit>
+</group>
+</group>
+</body>
+</file>
+<file original="xl/charts/chart3.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@columns.fprm">
+<body>
+<trans-unit id="ND592E1A3-tu1" xml:space="preserve">
+<source xml:lang="en">a{name}</source>
+<target xml:lang="pl">a{name}</target>
+</trans-unit>
+</body>
+</file>
+<file original="docProps/core.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@columns.fprm">
+<body>
+</body>
+</file>
+<file original="xl/comments4.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@columns.fprm">
+<body>
+<trans-unit id="NF945120E-tu1" xml:space="preserve">
+<source xml:lang="en">R&amp;D</source>
+<target xml:lang="pl">R&amp;D</target>
+</trans-unit>
+<trans-unit id="NF945120E-tu2" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt> <ept id="1">&lt;/run1></ept>&#13;&#13;
+ a
+b</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt> <ept id="1">&lt;/run1></ept>&#13;&#13;
+ a
+b</target>
+</trans-unit>
+<trans-unit id="NF945120E-tu3" xml:space="preserve">
+<source xml:lang="en">日本“q”<bpt id="1">&lt;run1></bpt>1R&amp;DColumn1<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">日本“q”<bpt id="1">&lt;run1></bpt>1R&amp;DColumn1<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+</body>
+</file>
+<file original="xl/comments2.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@columns.fprm">
+<body>
+<trans-unit id="NF928E30C-tu1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>&#13;<ept id="1">&lt;/run1></ept> 1world</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>&#13;<ept id="1">&lt;/run1></ept> 1world</target>
+</trans-unit>
+<trans-unit id="NF928E30C-tu2" xml:space="preserve">
+<source xml:lang="en">
+</source>
+<target xml:lang="pl">
+</target>
+</trans-unit>
+<trans-unit id="NF928E30C-tu3" xml:space="preserve">
+<source xml:lang="en">it’sAmount<bpt id="1">&lt;run1></bpt>Hello<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>_x000D_<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>a
+bc &lt;b><ept id="3">&lt;/run3></ept></source>
+<target xml:lang="pl">it’sAmount<bpt id="1">&lt;run1></bpt>Hello<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>_x000D_<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>a
+bc &lt;b><ept id="3">&lt;/run3></ept></target>
+</trans-unit>
+</body>
+</file>
+<file original="xl/worksheets/sheet1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@columns.fprm">
+<body>
+</body>
+</file>
+<file original="xl/worksheets/sheet2.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@columns.fprm">
+<body>
+</body>
+</file>
+<file original="xl/worksheets/sheet3.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@columns.fprm">
+<body>
+</body>
+</file>
+<file original="xl/worksheets/sheet4.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@columns.fprm">
+<body>
+</body>
+</file>
+</xliff>

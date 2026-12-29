@@ -1,0 +1,6 @@
+#v1
+escapeForwardSlashes.b=false
+useCodeFinder.b=true
+codeFinderRules.count.i=2
+codeFinderRules.rule0=</?([A-Z0-9a-z]*)\b[^>]*>
+codeFinderRules.rule1=(?<!\\)\{[^}]*\}|%[sd]|\n

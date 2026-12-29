@@ -1,0 +1,12 @@
+#v1
+useFullKeyPath.b=true
+useIdStack.b=true
+idRules=.*/id
+noteRules=.*/note
+genericMetaRules=.*/author
+maxwidthRules=.*/max
+maxwidthSizeUnit=char
+useCodeFinder.b=true
+codeFinderRules.count.i=2
+codeFinderRules.rule0=</?([A-Z0-9a-z]*)\b[^>]*>
+codeFinderRules.rule1=\{[^}]*\}|%d

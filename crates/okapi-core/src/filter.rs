@@ -1,0 +1,159 @@
+use std::fmt;
+use std::ops::Range;
+
+use crate::{Group, Output, PatternError, Property, Section, Subdocument, TextFragment, TextUnit};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event<'a> {
+    StartGroup(Group<'a>),
+    EndGroup,
+    TextUnit(TextUnit<'a>),
+    Property(Property),
+    /// A part without text or name. Okapi counts these when it names the units of a
+    /// document inside another, so only filters that can read those send them.
+    DocumentPart,
+    /// The events up to the end belong to a document that [`Embedding::filter`] read.
+    /// A filter that sends this has to have a [`Filter::embedding`].
+    StartSubdocument(Subdocument<'a>),
+    EndSubdocument,
+}
+
+impl Event<'_> {
+    pub fn into_owned(self) -> Event<'static> {
+        match self {
+            Self::StartGroup(group) => Event::StartGroup(group.into_owned()),
+            Self::EndGroup => Event::EndGroup,
+            Self::TextUnit(unit) => Event::TextUnit(unit.into_owned()),
+            Self::Property(property) => Event::Property(property),
+            Self::DocumentPart => Event::DocumentPart,
+            Self::StartSubdocument(document) => Event::StartSubdocument(Subdocument {
+                name: document.name.into_owned().into(),
+                content: document.content.into_owned().into(),
+                ..document
+            }),
+            Self::EndSubdocument => Event::EndSubdocument,
+        }
+    }
+}
+
+/// Writes the character at an offset in another way, see [`Filter::escaper`].
+pub type Escaper<'d> = Box<dyn FnMut(usize, char) -> String + 'd>;
+
+/// Reads one document format.
+pub trait Filter {
+    /// Okapi's configuration identifier, for example `okf_json`.
+    fn id(&self) -> &'static str;
+
+    fn mime_type(&self) -> &'static str;
+
+    /// The encoding the document itself names, if the format has a way to do that.
+    fn declared_encoding(&self, _document: &[u8]) -> Option<String> {
+        None
+    }
+
+    /// Sends the events of `input` to `sink` in document order, except that whatever
+    /// lies inside the span of a text unit is sent before that unit.
+    ///
+    /// Events may already have been sent when an error is returned.
+    fn extract<'a>(
+        &self,
+        input: &'a str,
+        sink: &mut dyn FnMut(Event<'a>),
+    ) -> Result<(), FilterError>;
+
+    /// Like [`Filter::extract`] for a document inside another: the identifiers name the
+    /// section, and the parts without text are sent as well.
+    fn extract_section<'a>(
+        &self,
+        _section: Section,
+        _input: &'a str,
+        _sink: &mut dyn FnMut(Event<'a>),
+    ) -> Result<(), FilterError> {
+        Err(FilterError::Unsupported(format!(
+            "{} as a subfilter",
+            self.id()
+        )))
+    }
+
+    /// How this filter handles documents inside its own, if it does.
+    fn embedding(&self) -> Option<&dyn Embedding> {
+        None
+    }
+
+    /// Appends `target` to `output`, encoded to replace `unit.span` of `input`.
+    fn encode(
+        &self,
+        input: &str,
+        unit: &TextUnit<'_>,
+        target: &TextFragment<'_>,
+        output: &mut Output<'_>,
+    );
+
+    /// Returns a function that writes a character of `document` which the document's
+    /// encoding does not have. It is called for each one in order.
+    fn escaper<'d>(&self, document: &'d str) -> Escaper<'d>;
+}
+
+/// What a filter does with the documents inside its own.
+pub trait Embedding {
+    /// The filter that reads them.
+    fn filter(&self) -> &dyn Filter;
+
+    /// Returns what replaces `span` of `input`, which holds a document, to make `edits`
+    /// in it. Those are places in [`Subdocument::content`] with their new text, in order
+    /// and without overlaps. They begin and end between characters.
+    fn replace(&self, input: &str, span: Range<usize>, edits: &[(Range<usize>, String)]) -> String;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FilterError {
+    /// The document is malformed. Line and column are 1-based, the column in characters.
+    Syntax {
+        line: usize,
+        column: usize,
+        message: String,
+    },
+    Pattern(PatternError),
+    /// The configuration asks for something this filter does not do.
+    Unsupported(String),
+    /// The document would become huge, for example because the translation repeats codes often.
+    TooLarge,
+}
+
+impl FilterError {
+    pub fn syntax_at(input: &str, offset: usize, message: impl Into<String>) -> Self {
+        let before = &input[..offset];
+        let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+        Self::Syntax {
+            line: before.matches('\n').count() + 1,
+            column: before[line_start..].chars().count() + 1,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for FilterError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Syntax {
+                line,
+                column,
+                message,
+            } => write!(f, "line {line}, column {column}: {message}"),
+            Self::Pattern(error) => error.fmt(f),
+            Self::Unsupported(what) => write!(f, "not supported: {what}"),
+            Self::TooLarge => {
+                f.write_str("the document would have too much text or too many inline codes")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FilterError {}
+
+impl From<PatternError> for FilterError {
+    fn from(error: PatternError) -> Self {
+        Self::Pattern(error)
+    }
+}

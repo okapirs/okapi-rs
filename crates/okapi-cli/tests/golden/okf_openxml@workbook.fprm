@@ -1,0 +1,21 @@
+#v1
+bPreferenceTranslateExcelHidden.b=true
+bPreferenceTranslateExcelDrawings.b=true
+bExtractExternalHyperlinks.b=true
+useCodeFinder.b=true
+codeFinderRules.count.i=1
+codeFinderRules.rule0=\{[^}]*\}|[0-9]+
+tsExcelExcludedColors.i=2
+ccc0=FF0000
+ccc1=0000FF
+excelStyleConfigurations.number.i=1
+excelStyleConfigurations.0.namePattern=Heading.*
+worksheetConfigurations.number.i=2
+worksheetConfigurations.0.namePattern=.*
+worksheetConfigurations.0.excludedColumns=Z
+worksheetConfigurations.0.metadataRows=1,2
+worksheetConfigurations.0.metadataColumns=B, D
+worksheetConfigurations.1.namePattern=Sheet1|Data|it's
+worksheetConfigurations.1.excludedRows=3
+worksheetConfigurations.1.targetColumns=A,C,AB
+worksheetConfigurations.1.targetColumnsMaxCharacters=AA,30,D:40

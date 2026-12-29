@@ -1,0 +1,10 @@
+#v1
+useCodeFinder.b=true
+codeFinderRules.count.i=3
+codeFinderRules.rule0=\{[^}]*\}|\[[^\]]*\]
+codeFinderRules.rule1=\b[A-Z][a-z]+\b [a-z]+
+codeFinderRules.rule2=[0-9]+
+codeFinderRules.sample=
+codeFinderRules.useAllRulesWhenTesting.b=true
+translateWordNumberingLevelText.b=true
+translateWordGraphicDescription.b=true

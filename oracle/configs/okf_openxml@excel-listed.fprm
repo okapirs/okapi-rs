@@ -1,0 +1,13 @@
+#v1
+extractExcelWorksheetsExplicitlySpecified.b=true
+bPreferenceTranslateComments.b=false
+bPreferenceTranslateExcelDrawings.b=true
+useCodeFinder.b=true
+codeFinderRules.count.i=2
+codeFinderRules.rule0=\d+
+codeFinderRules.rule1=\{[^}]*\}
+excelStylesExcluded.b=false
+excelStyleConfigurations.number.i=1
+excelStyleConfigurations.0.namePattern=(?i)normal|total
+worksheetConfigurations.number.i=1
+worksheetConfigurations.0.namePattern=.*1|Data|My sheet

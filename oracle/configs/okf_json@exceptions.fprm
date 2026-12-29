@@ -1,0 +1,4 @@
+#v1
+extractAllPairs.b=false
+exceptions=title|^te|body
+useKeyAsName.b=false

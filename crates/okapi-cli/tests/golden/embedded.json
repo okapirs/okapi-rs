@@ -1,0 +1,12 @@
+{
+  "title": "Plain \"text\" & more",
+  "body": "<h1 id=\"top\">A <b>bold<\/b> title<\/h1>\r\n<div id='d'>\n<p title=\"A &amp; B\">Caf\u00e9 <img src='x.png' alt='\ud83d\ude00'> \u2026<\/p><\/div>",
+  "list": ["<li>one", '<b>It<\/b> "is"', {"html": "<p><a href=\"\/x.html\" alt='Link'>x<\/a> [#$tu1]", "text": ""}],
+  "object": {
+    "id": "<!-- c --><td class=yes>cell<table summary='S'>",
+    "title": "T-1",
+    "description": "For the translator",
+    "width": "40",
+    "url": "<p>not HTML here<\/p>"
+  }
+}

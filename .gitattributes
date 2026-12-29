@@ -1,0 +1,4 @@
+# Tests compare these byte for byte, also on Windows.
+crates/*/tests/golden/** -text
+oracle/configs/** -text
+crates/okapi-html/config/** -text

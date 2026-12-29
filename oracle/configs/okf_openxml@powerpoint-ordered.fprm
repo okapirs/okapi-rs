@@ -1,0 +1,9 @@
+#v1
+reorderPowerpointDocProperties.b=true
+reorderPowerpointRelationships.b=true
+reorderPowerpointDiagramData.b=true
+reorderPowerpointCharts.b=true
+bPreferenceReorderPowerpointNotes.b=true
+reorderPowerpointComments.b=true
+bExtractExternalHyperlinks.b=true
+translatePowerpointGraphicDescription.b=true

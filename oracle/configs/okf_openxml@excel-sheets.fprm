@@ -1,0 +1,12 @@
+#v1
+worksheetConfigurations.number.i=3
+worksheetConfigurations.0.namePattern=.*
+worksheetConfigurations.0.excludedRows=3, 7
+worksheetConfigurations.0.excludedColumns=Z
+worksheetConfigurations.0.metadataRows=1,2
+worksheetConfigurations.0.metadataColumns=B, D
+worksheetConfigurations.1.namePattern=(Sheet|My ).*
+worksheetConfigurations.1.sourceColumns=A,C,AA
+worksheetConfigurations.1.targetColumnsMaxCharacters=AB,30,D:40
+worksheetConfigurations.2.namePattern=[^a-z]+|Data
+worksheetConfigurations.2.metadataColumns=A,AB

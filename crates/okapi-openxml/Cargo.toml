@@ -1,0 +1,15 @@
+[package]
+name = "okapi-openxml"
+description = "Microsoft Office documents: the texts of DOCX files and their translations, and the package that holds the parts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+okapi-core.workspace = true
+quick-xml = "0.41"

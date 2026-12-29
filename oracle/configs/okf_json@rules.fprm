@@ -1,0 +1,8 @@
+#v1
+useFullKeyPath.b=true
+useIdStack.b=true
+idRules=.*/id
+noteRules=.*/(description|summary|type|date)
+genericMetaRules=.*/(url|status|name)
+maxwidthRules=.*/(width|maxwidth|size|count)
+maxwidthSizeUnit=char

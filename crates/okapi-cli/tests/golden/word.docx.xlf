@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="word/document.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="NFDBB2FA9-tu1" xml:space="preserve">
+<source xml:lang="en">Okapi &amp; friends</source>
+<target xml:lang="pl">Okapi &amp; friends</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu2" xml:space="preserve">
+<source xml:lang="en">An okapi is <bpt id="1">&lt;run1></bpt>not<ept id="1">&lt;/run1></ept> a zebra, <bpt id="2">&lt;run2></bpt>really <ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>not<ept id="3">&lt;/run3></ept>.</source>
+<target xml:lang="pl">An okapi is <bpt id="1">&lt;run1></bpt>not<ept id="1">&lt;/run1></ept> a zebra, <bpt id="2">&lt;run2></bpt>really <ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>not<ept id="3">&lt;/run3></ept>.</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu3" xml:space="preserve">
+<source xml:lang="en">All of this is bold.<bpt id="1">&lt;run1></bpt> This too.<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">All of this is bold.<bpt id="1">&lt;run1></bpt> This too.<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu4" xml:space="preserve">
+<source xml:lang="en">See <bpt id="1">&lt;hyperlink1></bpt><bpt id="2">&lt;run2></bpt>the <bpt id="3">&lt;run3></bpt>forest<ept id="3">&lt;/run3></ept><ept id="2">&lt;/run2></ept><ept id="1">&lt;/hyperlink1></ept> and page <ph id="4">&lt;run4/></ph> or <ph id="5">&lt;tags5/></ph>the framework<ph id="6">&lt;tags6/></ph>.</source>
+<target xml:lang="pl">See <bpt id="1">&lt;hyperlink1></bpt><bpt id="2">&lt;run2></bpt>the <bpt id="3">&lt;run3></bpt>forest<ept id="3">&lt;/run3></ept><ept id="2">&lt;/run2></ept><ept id="1">&lt;/hyperlink1></ept> and page <ph id="4">&lt;run4/></ph> or <ph id="5">&lt;tags5/></ph>the framework<ph id="6">&lt;tags6/></ph>.</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu5" xml:space="preserve">
+<source xml:lang="en">Name:<ph id="1">&lt;tags1/></ph>Okapia<ph id="2">&lt;tags2/></ph>co<ph id="3">&lt;tags3/></ph>operate<ph id="4">&lt;tags4/></ph></source>
+<target xml:lang="pl">Name:<ph id="1">&lt;tags1/></ph>Okapia<ph id="2">&lt;tags2/></ph>co<ph id="3">&lt;tags3/></ph>operate<ph id="4">&lt;tags4/></ph></target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu6" xml:space="preserve">
+<source xml:lang="en">This was added later.</source>
+<target xml:lang="pl">This was added later.</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu7" xml:space="preserve">
+<source xml:lang="en">One paragraph was two.</source>
+<target xml:lang="pl">One paragraph was two.</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu8" xml:space="preserve">
+<source xml:lang="en">Animal</source>
+<target xml:lang="pl">Animal</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu9" xml:space="preserve">
+<source xml:lang="en">Stripes</source>
+<target xml:lang="pl">Stripes</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu10" xml:space="preserve">
+<source xml:lang="en">Before the box <ph id="1">&lt;run1/></ph> after it</source>
+<target xml:lang="pl">Before the box <ph id="1">&lt;run1/></ph> after it</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu10-sub1" xml:space="preserve">
+<source xml:lang="en">A box</source>
+<target xml:lang="pl">A box</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu10-sub2" xml:space="preserve">
+<source xml:lang="en">In the box</source>
+<target xml:lang="pl">In the box</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu11" xml:space="preserve">
+<source xml:lang="en"><ph id="1">&lt;run1/></ph>Shown</source>
+<target xml:lang="pl"><ph id="1">&lt;run1/></ph>Shown</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu12" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>שלום<ept id="1">&lt;/run1></ept> means hello</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>שלום<ept id="1">&lt;/run1></ept> means hello</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu13" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;sdt1></bpt>In a control<ept id="1">&lt;/sdt1></ept></source>
+<target xml:lang="pl"><bpt id="1">&lt;sdt1></bpt>In a control<ept id="1">&lt;/sdt1></ept></target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu14" xml:space="preserve">
+<source xml:lang="en">字</source>
+<target xml:lang="pl">字</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu14-sub1" xml:space="preserve">
+<source xml:lang="en">かん</source>
+<target xml:lang="pl">かん</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu14-sub2" xml:space="preserve">
+<source xml:lang="en">漢</source>
+<target xml:lang="pl">漢</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu15" xml:space="preserve">
+<source xml:lang="en">   </source>
+<target xml:lang="pl">   </target>
+</trans-unit>
+</body>
+</file>
+<file original="word/header1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="NC1923518-tu1" xml:space="preserve">
+<source xml:lang="en">Okapi news<bpt id="1">&lt;run1></bpt> weekly<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">Okapi news<bpt id="1">&lt;run1></bpt> weekly<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+</body>
+</file>
+<file original="word/footnotes.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="N98587F89-tu2" xml:space="preserve">
+<source xml:lang="en"><ph id="1">&lt;tags1/></ph> A relative of the giraffe.</source>
+<target xml:lang="pl"><ph id="1">&lt;tags1/></ph> A relative of the giraffe.</target>
+</trans-unit>
+</body>
+</file>
+<file original="word/comments.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="N86022802-tu1" xml:space="preserve">
+<source xml:lang="en">Is that so?</source>
+<target xml:lang="pl">Is that so?</target>
+</trans-unit>
+</body>
+</file>
+<file original="word/settings.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+</body>
+</file>
+<file original="docProps/core.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8">
+<body>
+<trans-unit id="tu1" xml:space="preserve">
+<source xml:lang="en">About okapis</source>
+<target xml:lang="pl">About okapis</target>
+</trans-unit>
+<trans-unit id="tu3" xml:space="preserve">
+<source xml:lang="en">A &amp; B</source>
+<target xml:lang="pl">A &amp; B</target>
+</trans-unit>
+</body>
+</file>
+</xliff>

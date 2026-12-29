@@ -1,0 +1,512 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="docProps/core.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="tu1" xml:space="preserve">
+<source xml:lang="en">R&amp;D</source>
+<target xml:lang="pl">R&amp;D</target>
+</trans-unit>
+<trans-unit id="tu2" xml:space="preserve">
+<source xml:lang="en">Me</source>
+<target xml:lang="pl">Me</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slideMasters/slideMaster1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NA6E759BB-tu1" xml:space="preserve">
+<source xml:lang="en">world<bpt id="1">&lt;run1></bpt>1<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">world<bpt id="1">&lt;run1></bpt>1<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="NA6E759BB-tu2" xml:space="preserve">
+<source xml:lang="en">a</source>
+<target xml:lang="pl">a</target>
+</trans-unit>
+<trans-unit id="NA6E759BB-tu3" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt> two <ph id="2">&lt;tags2/></ph><ept id="1">&lt;/run1></ept>world</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt> two <ph id="2">&lt;tags2/></ph><ept id="1">&lt;/run1></ept>world</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slideMasters/_rels/slideMaster1.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="ND8C1DC97-tu1">
+<source xml:lang="en">https://example.com/0?a=1&amp;amp;b=7</source>
+<target xml:lang="pl">https://example.com/0?a=1&amp;amp;b=7</target>
+</trans-unit>
+<trans-unit id="ND8C1DC97-tu2">
+<source xml:lang="en">https://example.com/1?a=1&amp;amp;b=6</source>
+<target xml:lang="pl">https://example.com/1?a=1&amp;amp;b=6</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/diagrams/data0.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="N8DDA81E5-tu1" xml:space="preserve">
+<source xml:lang="en">world😀<ph id="1">&lt;tags1/></ph><bpt id="2">&lt;run2></bpt>
+it’s<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>c &lt;b>😀<ept id="3">&lt;/run3></ept></source>
+<target xml:lang="pl">world😀<ph id="1">&lt;tags1/></ph><bpt id="2">&lt;run2></bpt>
+it’s<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>c &lt;b>😀<ept id="3">&lt;/run3></ept></target>
+</trans-unit>
+<trans-unit id="N8DDA81E5-tu2" xml:space="preserve">
+<source xml:lang="en">“q”</source>
+<target xml:lang="pl">“q”</target>
+</trans-unit>
+<trans-unit id="N8DDA81E5-tu3" xml:space="preserve">
+<source xml:lang="en">xit’s</source>
+<target xml:lang="pl">xit’s</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/charts/chart0.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NDD729B5A-tu1" xml:space="preserve">
+<source xml:lang="en">
+<bpt id="1">&lt;run1></bpt>Click to editשלום<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt> it’s<ept id="2">&lt;/run2></ept></source>
+<target xml:lang="pl">
+<bpt id="1">&lt;run1></bpt>Click to editשלום<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt> it’s<ept id="2">&lt;/run2></ept></target>
+</trans-unit>
+<trans-unit id="NDD729B5A-tu2" xml:space="preserve">
+<source xml:lang="en"> </source>
+<target xml:lang="pl"> </target>
+</trans-unit>
+<trans-unit id="NDD729B5A-tu3" xml:space="preserve">
+<source xml:lang="en">R&amp;D</source>
+<target xml:lang="pl">R&amp;D</target>
+<note>Source: </note>
+</trans-unit>
+<trans-unit id="NDD729B5A-tu4" xml:space="preserve">
+<source xml:lang="en">R&amp;D</source>
+<target xml:lang="pl">R&amp;D</target>
+<note>Source: </note>
+</trans-unit>
+<trans-unit id="NDD729B5A-tu5" restype="x-v" xml:space="preserve">
+<source xml:lang="en">2</source>
+<target xml:lang="pl">2</target>
+<note>Source: </note>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slideLayouts/slideLayout1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="ND79AF4BB-tu1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>a
+b<ept id="1">&lt;/run1></ept>שלום</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>a
+b<ept id="1">&lt;/run1></ept>שלום</target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu2" xml:space="preserve">
+<source xml:lang="en">Click to edit<bpt id="1">&lt;run1></bpt>zażółć<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>日本€<ept id="2">&lt;/run2></ept></source>
+<target xml:lang="pl">Click to edit<bpt id="1">&lt;run1></bpt>zażółć<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>日本€<ept id="2">&lt;/run2></ept></target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu3" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>c &lt;b>Click to edit<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>1a<ph id="3">&lt;tags3/></ph><ept id="2">&lt;/run2></ept>x</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>c &lt;b>Click to edit<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>1a<ph id="3">&lt;tags3/></ph><ept id="2">&lt;/run2></ept>x</target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu4" xml:space="preserve">
+<source xml:lang="en">5 &lt; 6<bpt id="1">&lt;run1></bpt> <ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">5 &lt; 6<bpt id="1">&lt;run1></bpt> <ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-dp6-sub1" xml:space="preserve">
+<source xml:lang="en">R&amp;D</source>
+<target xml:lang="pl">R&amp;D</target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-dp6-sub2" xml:space="preserve">
+<source xml:lang="en">Some picture</source>
+<target xml:lang="pl">Some picture</target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu5" xml:space="preserve">
+<source xml:lang="en">€<bpt id="1">&lt;run1></bpt>zażółć<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">€<bpt id="1">&lt;run1></bpt>zażółć<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu6" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>Hello<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>zażółć<ept id="2">&lt;/run2></ept>
+€<bpt id="3">&lt;run3></bpt>1<ept id="3">&lt;/run3></ept></source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>Hello<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>zażółć<ept id="2">&lt;/run2></ept>
+€<bpt id="3">&lt;run3></bpt>1<ept id="3">&lt;/run3></ept></target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu7" xml:space="preserve">
+<source xml:lang="en">it’s </source>
+<target xml:lang="pl">it’s </target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu8" xml:space="preserve">
+<source xml:lang="en">11</source>
+<target xml:lang="pl">11</target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu9" xml:space="preserve">
+<source xml:lang="en"><ph id="2">{name}</ph><ph id="1">&lt;tags1/></ph>😀it’s</source>
+<target xml:lang="pl"><ph id="2">{name}</ph><ph id="1">&lt;tags1/></ph>😀it’s</target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu10" xml:space="preserve">
+<source xml:lang="en">Hello</source>
+<target xml:lang="pl">Hello</target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu11" xml:space="preserve">
+<source xml:lang="en"><ph id="1">{name}</ph>שלום</source>
+<target xml:lang="pl"><ph id="1">{name}</ph>שלום</target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu12" xml:space="preserve">
+<source xml:lang="en">a
+b</source>
+<target xml:lang="pl">a
+b</target>
+</trans-unit>
+<trans-unit id="ND79AF4BB-tu13" xml:space="preserve">
+<source xml:lang="en">“q”</source>
+<target xml:lang="pl">“q”</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slideLayouts/_rels/slideLayout1.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="N8E1E6869-tu1">
+<source xml:lang="en">https://example.com/0?a=1&amp;amp;b=0</source>
+<target xml:lang="pl">https://example.com/0?a=1&amp;amp;b=0</target>
+</trans-unit>
+<trans-unit id="N8E1E6869-tu2">
+<source xml:lang="en">https://example.com/1?a=1&amp;amp;b=7</source>
+<target xml:lang="pl">https://example.com/1?a=1&amp;amp;b=7</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/charts/chart3.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NDD9CE1DD-tu1" restype="x-formatCode" xml:space="preserve">
+<source xml:lang="en">General</source>
+<target xml:lang="pl">General</target>
+<note>This text unit was created from a &lt;c:numCache> element with a &lt;c:formatCode> child element.</note>
+</trans-unit>
+<trans-unit id="NDD9CE1DD-tu2" restype="x-v" xml:space="preserve">
+<source xml:lang="en">2</source>
+<target xml:lang="pl">2</target>
+<note>Source: ppt/embeddings/book.xlsx</note>
+<note>Number formatted with formatCode: General.</note>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/notesMasters/notesMaster1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NEDC12045-tu1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt> Click to edit<ept id="1">&lt;/run1></ept> two </source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt> Click to edit<ept id="1">&lt;/run1></ept> two </target>
+</trans-unit>
+<trans-unit id="NEDC12045-tu2" xml:space="preserve">
+<source xml:lang="en">5 &lt; 6</source>
+<target xml:lang="pl">5 &lt; 6</target>
+</trans-unit>
+<trans-unit id="NEDC12045-tu3" xml:space="preserve">
+<source xml:lang="en">日本c &lt;b></source>
+<target xml:lang="pl">日本c &lt;b></target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/notesMasters/_rels/notesMaster1.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="N99EFA297-tu1">
+<source xml:lang="en">https://example.com/0?a=1&amp;amp;b=6</source>
+<target xml:lang="pl">https://example.com/0?a=1&amp;amp;b=6</target>
+</trans-unit>
+<trans-unit id="N99EFA297-tu2">
+<source xml:lang="en">https://example.com/1?a=1&amp;amp;b=6</source>
+<target xml:lang="pl">https://example.com/1?a=1&amp;amp;b=6</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slides/slide2.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NC00351BC-dp2-sub1" xml:space="preserve">
+<source xml:lang="en">Picture 2</source>
+<target xml:lang="pl">Picture 2</target>
+</trans-unit>
+<trans-unit id="NC00351BC-dp2-sub2" xml:space="preserve">
+<source xml:lang="en">Some picture</source>
+<target xml:lang="pl">Some picture</target>
+</trans-unit>
+<trans-unit id="NC00351BC-tu1" xml:space="preserve">
+<source xml:lang="en">y</source>
+<target xml:lang="pl">y</target>
+</trans-unit>
+<trans-unit id="NC00351BC-tu2" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>😀
+<ept id="1">&lt;/run1></ept>日本</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>😀
+<ept id="1">&lt;/run1></ept>日本</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slides/_rels/slide2.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NE5D82336-tu1">
+<source xml:lang="en">https://example.com/0?a=1&amp;amp;b=5</source>
+<target xml:lang="pl">https://example.com/0?a=1&amp;amp;b=5</target>
+</trans-unit>
+<trans-unit id="NE5D82336-tu2">
+<source xml:lang="en">https://example.com/1?a=1&amp;amp;b=6</source>
+<target xml:lang="pl">https://example.com/1?a=1&amp;amp;b=6</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/charts/chart6.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NDDC72860-tu1" restype="x-formatCode" xml:space="preserve">
+<source xml:lang="en">0.00%</source>
+<target xml:lang="pl">0.00%</target>
+<note>This text unit was created from a &lt;c:numCache> element with a &lt;c:formatCode> child element.</note>
+</trans-unit>
+<trans-unit id="NDDC72860-tu2" restype="x-v" xml:space="preserve">
+<source xml:lang="en">2</source>
+<target xml:lang="pl">2</target>
+<note>Source: </note>
+<note>Number formatted with formatCode: 0.00%.</note>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slides/slide3.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NC011693D-tu1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>
+a
+b<ept id="1">&lt;/run1></ept>Hello😀</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>
+a
+b<ept id="1">&lt;/run1></ept>Hello😀</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slides/_rels/slide3.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NDA219455-tu1">
+<source xml:lang="en">https://example.com/0?a=1&amp;amp;b=4</source>
+<target xml:lang="pl">https://example.com/0?a=1&amp;amp;b=4</target>
+</trans-unit>
+<trans-unit id="NDA219455-tu2">
+<source xml:lang="en">https://example.com/1?a=1&amp;amp;b=0</source>
+<target xml:lang="pl">https://example.com/1?a=1&amp;amp;b=0</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/notesSlides/notesSlide3.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="ND1DEB5BB-tu1" xml:space="preserve">
+<source xml:lang="en">5 &lt; 6
+<bpt id="1">&lt;run1></bpt>c &lt;b><ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">5 &lt; 6
+<bpt id="1">&lt;run1></bpt>c &lt;b><ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="ND1DEB5BB-tu2" xml:space="preserve">
+<source xml:lang="en">😀</source>
+<target xml:lang="pl">😀</target>
+</trans-unit>
+<trans-unit id="ND1DEB5BB-tu3" xml:space="preserve">
+<source xml:lang="en">y</source>
+<target xml:lang="pl">y</target>
+</trans-unit>
+<trans-unit id="ND1DEB5BB-tu4" xml:space="preserve">
+<source xml:lang="en">Click to edit<bpt id="1">&lt;run1></bpt>a
+b<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">Click to edit<bpt id="1">&lt;run1></bpt>a
+b<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/comments/comment3.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="tu1" xml:space="preserve">
+<source xml:lang="en">a &lt; b</source>
+<target xml:lang="pl">a &lt; b</target>
+</trans-unit>
+<trans-unit id="tu2" xml:space="preserve">
+<source xml:lang="en">two words</source>
+<target xml:lang="pl">two words</target>
+</trans-unit>
+<trans-unit id="tu3" xml:space="preserve">
+<source xml:lang="en">R&amp;D</source>
+<target xml:lang="pl">R&amp;D</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slides/slide4.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NC01F80BE-tu1" xml:space="preserve">
+<source xml:lang="en">“q” two <ph id="1">&lt;tags1/></ph><bpt id="2">&lt;run2></bpt>R&amp;D😀<ept id="2">&lt;/run2></ept></source>
+<target xml:lang="pl">“q” two <ph id="1">&lt;tags1/></ph><bpt id="2">&lt;run2></bpt>R&amp;D😀<ept id="2">&lt;/run2></ept></target>
+</trans-unit>
+<trans-unit id="NC01F80BE-tu2" xml:space="preserve">
+<source xml:lang="en">a
+bHello</source>
+<target xml:lang="pl">a
+bHello</target>
+</trans-unit>
+<trans-unit id="NC01F80BE-tu3" xml:space="preserve">
+<source xml:lang="en"> </source>
+<target xml:lang="pl"> </target>
+</trans-unit>
+<trans-unit id="NC01F80BE-tu4" xml:space="preserve">
+<source xml:lang="en">R&amp;D<bpt id="1">&lt;run1></bpt>5 &lt; 6 two <ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">R&amp;D<bpt id="1">&lt;run1></bpt>5 &lt; 6 two <ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="NC01F80BE-tu5" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>日本5 &lt; 6<ept id="1">&lt;/run1></ept>€<bpt id="2">&lt;run2></bpt>Hello<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>world<ept id="3">&lt;/run3></ept><bpt id="4">&lt;run4></bpt>€<ept id="4">&lt;/run4></ept></source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>日本5 &lt; 6<ept id="1">&lt;/run1></ept>€<bpt id="2">&lt;run2></bpt>Hello<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>world<ept id="3">&lt;/run3></ept><bpt id="4">&lt;run4></bpt>€<ept id="4">&lt;/run4></ept></target>
+</trans-unit>
+<trans-unit id="NC01F80BE-tu6" xml:space="preserve">
+<source xml:lang="en">1</source>
+<target xml:lang="pl">1</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slides/_rels/slide4.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NCE6B0574-tu1">
+<source xml:lang="en">https://example.com/0?a=1&amp;amp;b=8</source>
+<target xml:lang="pl">https://example.com/0?a=1&amp;amp;b=8</target>
+</trans-unit>
+<trans-unit id="NCE6B0574-tu2">
+<source xml:lang="en">https://example.com/1?a=1&amp;amp;b=2</source>
+<target xml:lang="pl">https://example.com/1?a=1&amp;amp;b=2</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/diagrams/data11.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="ND447EAC7-tu1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>שלום<ph id="2">&lt;tags2/></ph><ept id="1">&lt;/run1></ept>Hello </source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>שלום<ph id="2">&lt;tags2/></ph><ept id="1">&lt;/run1></ept>Hello </target>
+</trans-unit>
+<trans-unit id="ND447EAC7-tu2" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>
+<ph id="2">&lt;tags2/></ph><ept id="1">&lt;/run1></ept>a5 &lt; 6</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>
+<ph id="2">&lt;tags2/></ph><ept id="1">&lt;/run1></ept>a5 &lt; 6</target>
+</trans-unit>
+<trans-unit id="ND447EAC7-tu3" xml:space="preserve">
+<source xml:lang="en">a日本<bpt id="1">&lt;run1></bpt>😀a<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>a
+b1<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt> two c &lt;b><ept id="3">&lt;/run3></ept></source>
+<target xml:lang="pl">a日本<bpt id="1">&lt;run1></bpt>😀a<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>a
+b1<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt> two c &lt;b><ept id="3">&lt;/run3></ept></target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/notesSlides/notesSlide4.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="ND1D09E3A-tu1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>x <ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>it’s<ph id="3">&lt;tags3/></ph><ept id="2">&lt;/run2></ept> </source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>x <ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt>it’s<ph id="3">&lt;tags3/></ph><ept id="2">&lt;/run2></ept> </target>
+</trans-unit>
+<trans-unit id="ND1D09E3A-tu2" xml:space="preserve">
+<source xml:lang="en">שלוםשלום<bpt id="1">&lt;run1></bpt>Click to edit<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">שלוםשלום<bpt id="1">&lt;run1></bpt>Click to edit<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="ND1D09E3A-tu3" xml:space="preserve">
+<source xml:lang="en"> “q”<ph id="1">&lt;tags1/></ph>azażółć<bpt id="2">&lt;run2></bpt><ph id="3">{name}</ph><ept id="2">&lt;/run2></ept></source>
+<target xml:lang="pl"> “q”<ph id="1">&lt;tags1/></ph>azażółć<bpt id="2">&lt;run2></bpt><ph id="3">{name}</ph><ept id="2">&lt;/run2></ept></target>
+</trans-unit>
+<trans-unit id="ND1D09E3A-tu4" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>
+<ept id="1">&lt;/run1></ept>
+</source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>
+<ept id="1">&lt;/run1></ept>
+</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slides/slide1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NBFF53A3B-dp2-sub1" xml:space="preserve">
+<source xml:lang="en">Picture 2</source>
+<target xml:lang="pl">Picture 2</target>
+</trans-unit>
+<trans-unit id="NBFF53A3B-tu1" xml:space="preserve">
+<source xml:lang="en">a
+b<bpt id="1">&lt;run1></bpt>R&amp;DR&amp;D<ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl">a
+b<bpt id="1">&lt;run1></bpt>R&amp;DR&amp;D<ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="NBFF53A3B-tu2" xml:space="preserve">
+<source xml:lang="en">zażółća</source>
+<target xml:lang="pl">zażółća</target>
+</trans-unit>
+<trans-unit id="NBFF53A3B-tu3" xml:space="preserve">
+<source xml:lang="en">5 &lt; 6a
+b</source>
+<target xml:lang="pl">5 &lt; 6a
+b</target>
+</trans-unit>
+<trans-unit id="NBFF53A3B-tu4" xml:space="preserve">
+<source xml:lang="en">Click to edit</source>
+<target xml:lang="pl">Click to edit</target>
+</trans-unit>
+<trans-unit id="NBFF53A3B-tu5" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>5 &lt; 61<ept id="1">&lt;/run1></ept> <bpt id="2">&lt;run2></bpt>1שלום<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>a
+b<ept id="3">&lt;/run3></ept><bpt id="4">&lt;run4></bpt>1<ept id="4">&lt;/run4></ept></source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>5 &lt; 61<ept id="1">&lt;/run1></ept> <bpt id="2">&lt;run2></bpt>1שלום<ept id="2">&lt;/run2></ept><bpt id="3">&lt;run3></bpt>a
+b<ept id="3">&lt;/run3></ept><bpt id="4">&lt;run4></bpt>1<ept id="4">&lt;/run4></ept></target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/slides/_rels/slide1.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="NF18EB217-tu1">
+<source xml:lang="en">https://example.com/0?a=1&amp;amp;b=0</source>
+<target xml:lang="pl">https://example.com/0?a=1&amp;amp;b=0</target>
+</trans-unit>
+<trans-unit id="NF18EB217-tu2">
+<source xml:lang="en">https://example.com/1?a=1&amp;amp;b=0</source>
+<target xml:lang="pl">https://example.com/1?a=1&amp;amp;b=0</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/diagrams/data14.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="ND472314A-tu1" xml:space="preserve">
+<source xml:lang="en">Click to edit</source>
+<target xml:lang="pl">Click to edit</target>
+</trans-unit>
+<trans-unit id="ND472314A-tu2" xml:space="preserve">
+<source xml:lang="en">שלום<bpt id="1">&lt;run1></bpt>1<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt> two <ept id="2">&lt;/run2></ept></source>
+<target xml:lang="pl">שלום<bpt id="1">&lt;run1></bpt>1<ept id="1">&lt;/run1></ept><bpt id="2">&lt;run2></bpt> two <ept id="2">&lt;/run2></ept></target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/comments/comment1.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="tu1" xml:space="preserve">
+<source xml:lang="en">two words</source>
+<target xml:lang="pl">two words</target>
+</trans-unit>
+<trans-unit id="tu2" xml:space="preserve">
+<source xml:lang="en">Hello</source>
+<target xml:lang="pl">Hello</target>
+</trans-unit>
+<trans-unit id="tu3" xml:space="preserve">
+<source xml:lang="en">Hello</source>
+<target xml:lang="pl">Hello</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/notesSlides/_rels/notesSlide3.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="N842733C7-tu1">
+<source xml:lang="en">https://example.com/0?a=1&amp;amp;b=7</source>
+<target xml:lang="pl">https://example.com/0?a=1&amp;amp;b=7</target>
+</trans-unit>
+<trans-unit id="N842733C7-tu2">
+<source xml:lang="en">https://example.com/1?a=1&amp;amp;b=2</source>
+<target xml:lang="pl">https://example.com/1?a=1&amp;amp;b=2</target>
+</trans-unit>
+</body>
+</file>
+<file original="ppt/notesSlides/_rels/notesSlide4.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@slides.fprm">
+<body>
+<trans-unit id="N8FDDC2A8-tu1">
+<source xml:lang="en">https://example.com/0?a=1&amp;amp;b=6</source>
+<target xml:lang="pl">https://example.com/0?a=1&amp;amp;b=6</target>
+</trans-unit>
+<trans-unit id="N8FDDC2A8-tu2">
+<source xml:lang="en">https://example.com/1?a=1&amp;amp;b=5</source>
+<target xml:lang="pl">https://example.com/1?a=1&amp;amp;b=5</target>
+</trans-unit>
+</body>
+</file>
+</xliff>

@@ -1,0 +1,23 @@
+# Extracts only what a rule names, and leaves tags and references as they are.
+assumeWellformed: false
+preserve_whitespace: true
+exclude_by_default: true
+cleanupHtml: false
+preserve_character_entities: true
+useCodeFinder: true
+codeFinderRules: "#v1\ncount.i=2\nrule0=VAR\\d\nrule1=&\\w+;"
+
+attributes:
+  title: {ruleTypes: [ATTRIBUTE_TRANS]}
+
+elements:
+  p: {ruleTypes: [TEXTUNIT], elementType: paragraph}
+  div: {ruleTypes: [TEXTUNIT], conditions: [translate, NOT_EQUALS, 'no']}
+  li: {ruleTypes: [GROUP]}
+  'h[1-6]': {ruleTypes: [TEXTUNIT]}
+  b: {ruleTypes: [INLINE]}
+  i: {ruleTypes: [INLINE]}
+  a: {ruleTypes: [INLINE], translatableAttributes: [alt]}
+  span: {ruleTypes: [INLINE, EXCLUDE], conditions: [translate, EQUALS, 'no']}
+  em: {ruleTypes: [INLINE, INCLUDE]}
+  br: {ruleTypes: [INLINE]}

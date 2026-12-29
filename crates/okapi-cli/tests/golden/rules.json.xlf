@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="rules.json" source-language="en" target-language="pl" datatype="x-application/json" okp:inputEncoding="UTF-8" okp:configId="okf_json@rules.fprm">
+<body>
+<group id="sg1">
+<trans-unit id="tu1" resname="/title" xml:space="preserve">
+<source xml:lang="en">Hello <ph id="1">&lt;b></ph>world<ph id="2">&lt;\/b></ph> <ph id="3">{name}</ph></source>
+<target xml:lang="pl">Hello <ph id="1">&lt;b></ph>world<ph id="2">&lt;\/b></ph> <ph id="3">{name}</ph></target>
+</trans-unit>
+<group id="sg2">
+<group id="sg3">
+<trans-unit id="tu2" resname="page/one" maxwidth="25" size-unit="char" xml:space="preserve">
+<source xml:lang="en">First
+line</source>
+<target xml:lang="pl">First
+line</target>
+<context-group><context context-type="x-page/one/author">A &gt; B</context></context-group>
+<note annotates="source" from="note">Shown \"first\" &amp; last</note>
+</trans-unit>
+</group>
+<group id="sg4">
+<group id="sg5">
+<trans-unit id="tu3" resname="/sections/text/one" maxwidth="40" size-unit="char" xml:space="preserve">
+<source xml:lang="en"><ph id="1">%d</ph> file</source>
+<target xml:lang="pl"><ph id="1">%d</ph> file</target>
+<context-group><context context-type="x-page/author">C</context></context-group>
+</trans-unit>
+<trans-unit id="tu4" resname="/sections/text/other" maxwidth="40" size-unit="char" xml:space="preserve">
+<source xml:lang="en"><ph id="1">%d</ph> files</source>
+<target xml:lang="pl"><ph id="1">%d</ph> files</target>
+<context-group><context context-type="x-page/author">C</context></context-group>
+</trans-unit>
+</group>
+</group>
+<group id="sg6">
+<trans-unit id="tu5" resname="/sections/text" xml:space="preserve">
+<source xml:lang="en">No metadata</source>
+<target xml:lang="pl">No metadata</target>
+</trans-unit>
+</group>
+</group>
+</group>
+</body>
+</file>
+</xliff>

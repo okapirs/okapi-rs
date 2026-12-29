@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="embedded.json" source-language="en" target-language="pl" datatype="x-application/json" okp:inputEncoding="UTF-8" okp:configId="okf_json@html.fprm">
+<body>
+<group id="sg1">
+<group id="sg1_ssf1" resname="sub-filter:title">
+<trans-unit id="sg1_sf1_tu1" resname="title_1">
+<source xml:lang="en">Plain "text" &amp; more</source>
+<target xml:lang="pl">Plain "text" &amp; more</target>
+</trans-unit>
+</group>
+<group id="sg1_ssf2" resname="sub-filter:body">
+<trans-unit id="sg1_sf2_tu1" resname="top-id" restype="x-h1">
+<source xml:lang="en">A <bpt id="1">&lt;b></bpt>bold<ept id="1">&lt;/b></ept> title</source>
+<target xml:lang="pl">A <bpt id="1">&lt;b></bpt>bold<ept id="1">&lt;/b></ept> title</target>
+</trans-unit>
+<trans-unit id="sg1_sf2_tu3" resname="body_2" restype="x-title">
+<source xml:lang="en">A &amp; B</source>
+<target xml:lang="pl">A &amp; B</target>
+</trans-unit>
+<trans-unit id="sg1_sf2_tu4" resname="body_3" restype="x-alt">
+<source xml:lang="en">😀</source>
+<target xml:lang="pl">😀</target>
+</trans-unit>
+<trans-unit id="sg1_sf2_tu2" resname="body_5" restype="x-paragraph">
+<source xml:lang="en">Café <ph id="1">[#$sg1_sf2_dp2]</ph> …</source>
+<target xml:lang="pl">Café <ph id="1">[#$sg1_sf2_dp2]</ph> …</target>
+</trans-unit>
+</group>
+<group id="sg2">
+<group id="sg2_ssf3" resname="sub-filter:list">
+<trans-unit id="sg2_sf3_tu1" resname="list_1" restype="x-li">
+<source xml:lang="en">one</source>
+<target xml:lang="pl">one</target>
+</trans-unit>
+</group>
+<group id="sg2_ssf4" resname="sub-filter:list">
+<trans-unit id="sg2_sf4_tu1" resname="list_1">
+<source xml:lang="en"><bpt id="1">&lt;b></bpt>It<ept id="1">&lt;/b></ept> "is"</source>
+<target xml:lang="pl"><bpt id="1">&lt;b></bpt>It<ept id="1">&lt;/b></ept> "is"</target>
+</trans-unit>
+</group>
+<group id="sg3">
+<group id="sg3_ssf5" resname="sub-filter:html">
+<trans-unit id="sg3_sf5_tu1" resname="html_2" restype="x-paragraph">
+<source xml:lang="en"><bpt id="1">[#$sg3_sf5_dp1]</bpt>x<ept id="1">&lt;/a></ept> [#$tu1]</source>
+<target xml:lang="pl"><bpt id="1">[#$sg3_sf5_dp1]</bpt>x<ept id="1">&lt;/a></ept> [#$tu1]</target>
+</trans-unit>
+</group>
+<group id="sg3_ssf6" resname="sub-filter:text">
+</group>
+</group>
+</group>
+<group id="sg4">
+<group id="sg4_ssf7" resname="sub-filter:id">
+<trans-unit id="sg4_sf7_tu1" resname="id_2" restype="x-td">
+<source xml:lang="en">cell</source>
+<target xml:lang="pl">cell</target>
+</trans-unit>
+<trans-unit id="sg4_sf7_tu2" resname="id_3" restype="x-summary">
+<source xml:lang="en">S</source>
+<target xml:lang="pl">S</target>
+</trans-unit>
+</group>
+<group id="sg4_ssf8" resname="sub-filter:title">
+<trans-unit id="sg4_sf8_tu1" resname="title_1">
+<source xml:lang="en">T-1</source>
+<target xml:lang="pl">T-1</target>
+</trans-unit>
+</group>
+<group id="sg4_ssf9" resname="sub-filter:description">
+<trans-unit id="sg4_sf9_tu1" resname="description_1">
+<source xml:lang="en">For the translator</source>
+<target xml:lang="pl">For the translator</target>
+</trans-unit>
+</group>
+<group id="sg4_ssf10" resname="sub-filter:width">
+<trans-unit id="sg4_sf10_tu1" resname="width_1">
+<source xml:lang="en">40</source>
+<target xml:lang="pl">40</target>
+</trans-unit>
+</group>
+<group id="sg4_ssf11" resname="sub-filter:url">
+<trans-unit id="sg4_sf11_tu1" resname="url_1" restype="x-paragraph">
+<source xml:lang="en">not HTML here</source>
+<target xml:lang="pl">not HTML here</target>
+</trans-unit>
+</group>
+</group>
+</group>
+</body>
+</file>
+</xliff>

@@ -1,0 +1,14 @@
+[package]
+name = "okapi-xliff"
+description = "XLIFF 1.2 writer and reader, compatible with Okapi's"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+okapi-core.workspace = true
+quick-xml = "0.41"

@@ -1,0 +1,5 @@
+#v1
+translatePowerpointCachedChartStrings.b=true
+translatePowerpointCachedChartNumbers.b=true
+bPreferenceTranslatePowerpointHidden.b=true
+bPreferenceIgnorePlaceholdersInPowerpointMasters.b=true

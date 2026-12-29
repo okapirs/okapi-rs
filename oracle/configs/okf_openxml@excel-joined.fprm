@@ -1,0 +1,6 @@
+#v1
+worksheetConfigurations.number.i=1
+worksheetConfigurations.0.namePattern=.*
+worksheetConfigurations.0.sourceColumns=A,C
+worksheetConfigurations.0.targetColumns=B,D
+extractExcelSourceAndTargetColumnsJoined.b=true

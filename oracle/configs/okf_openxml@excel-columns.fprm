@@ -1,0 +1,16 @@
+#v1
+worksheetConfigurations.number.i=2
+worksheetConfigurations.0.namePattern=.*
+worksheetConfigurations.0.sourceColumns=A,C
+worksheetConfigurations.0.targetColumns=B,D
+worksheetConfigurations.0.targetColumnsMaxCharacters=E,20
+worksheetConfigurations.1.namePattern=.*[02468]
+worksheetConfigurations.1.sourceColumns=F
+worksheetConfigurations.1.targetColumns=E
+worksheetConfigurations.1.excludedRows=2
+worksheetConfigurations.1.metadataRows=1
+extractExcelCellsExplicitlySpecified.b=true
+preserveExcelStylesInTargetColumns.b=true
+tsExcelExcludedColors.i=2
+ccc0=FF0000
+ccc1=FFFF00

@@ -1,0 +1,13 @@
+#v1
+bPreferenceTranslateExcelSheetNames.b=true
+translateExcelCellsCopied.b=false
+bPreferenceTranslateExcelDrawings.b=true
+bPreferenceTranslateExcelHidden.b=true
+bPreferenceTranslateDocProperties.b=false
+bExtractExternalHyperlinks.b=true
+tsExcelExcludedColors.i=1
+ccc0=FF0000
+worksheetConfigurations.number.i=1
+worksheetConfigurations.0.namePattern=.*
+worksheetConfigurations.0.targetColumns=A,B
+worksheetConfigurations.0.targetColumnsMaxCharacters=10,F:20

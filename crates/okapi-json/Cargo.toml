@@ -1,0 +1,13 @@
+[package]
+name = "okapi-json"
+description = "JSON filter, compatible with Okapi's okf_json"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+okapi-core.workspace = true

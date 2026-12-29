@@ -1,0 +1,21 @@
+[package]
+name = "okapi-cli"
+description = "Command line for extracting to XLIFF and merging back"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+okapi-core.workspace = true
+okapi-html.workspace = true
+okapi-json.workspace = true
+okapi-openxml.workspace = true
+okapi-xliff.workspace = true
+
+[[bin]]
+name = "okapi-rs"
+path = "src/main.rs"

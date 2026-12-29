@@ -1,0 +1,322 @@
+"""The comparison behind compare.sh, which documents it."""
+
+import difflib
+import os
+import re
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+port, classpath, okapi, corpus, format, configs, work = sys.argv[1:]
+okapi, corpus, configs, work = Path(okapi), Path(corpus), Path(configs), Path(work) / format
+
+# Okapi's own test configurations are used as well.
+CONFIGS = {
+    "json": sorted(configs.glob("okf_json@*.fprm")),
+    "html": sorted(configs.glob("okf_html@*.fprm"))
+    + sorted((okapi / "okapi/filters/html/src/test/resources").glob("*.yml"))
+    + sorted((okapi / "okapi/filters/html/src/main/resources").rglob("wellformedConfiguration.yml")),
+    "docx": sorted(set(configs.glob("okf_openxml@*.fprm")) - set(configs.glob("okf_openxml@*-*.fprm"))),
+    "xlsx": sorted(configs.glob("okf_openxml@excel-*.fprm")),
+    "pptx": sorted(configs.glob("okf_openxml@powerpoint-*.fprm")),
+}[format]
+SUFFIXES = {
+    "html": [".html", ".htm", ".xhtml"],
+    "xlsx": [".xlsx", ".xlsm", ".xltx", ".xltm"],
+    "pptx": [".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm"],
+}.get(format, [f".{format}"])
+FILTER = "okf_openxml" if format in ("docx", "xlsx", "pptx") else f"okf_{format}"
+# How many programs run at once, and on how many files each.
+JOBS = max(2, (os.cpu_count() or 2) - 1)
+BATCH = 60
+
+jobs = ThreadPoolExecutor(JOBS)
+
+
+def tikal(*arguments, cwd):
+    # Short runs: starting fast matters more than running fast. Two files in Okapi need 2 GB,
+    # and the larger one more than that.
+    java = ["java", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xmx5g"]
+    command = [*java, "-cp", classpath, "net.sf.okapi.applications.tikal.Main", *arguments]
+    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, errors="replace")
+    return result.stdout + result.stderr
+
+
+def rust(*arguments, cwd):
+    return subprocess.run([port, *arguments], cwd=cwd, capture_output=True, text=True)
+
+
+def read(path):
+    """The text of a file with its line ends as they are."""
+    return path.read_bytes().decode("utf-8", errors="replace")
+
+
+def escaped_once(xliff):
+    """Okapi escapes the notes with the metadata of an Excel row twice."""
+
+    def note(match):
+        return re.sub(r"&amp;(amp|lt|gt|#x?\w+);", r"&\1;", match[0])
+
+    return re.sub(r"<note>.*?</note>", note, xliff, flags=re.S)
+
+
+def write(path, text):
+    path.write_bytes(text.encode("utf-8"))
+
+
+def pseudo_translate(xliff):
+    """Changes the text of every target, leaving markup and entities alone."""
+
+    def target(match):
+        # The addresses in DOCX files have escapes of their own.
+        code = r"(<(ph|it|bpt|ept)\b.*?</\2>|&amp;#?\w+;|&[^;]+;)"
+        parts, position = [], 0
+        for protected in re.finditer(code, match[2], flags=re.S):
+            parts += [change(match[2][position:protected.start()]), protected[0]]
+            position = protected.end()
+        return match[1] + "".join(parts) + change(match[2][position:]) + match[3]
+
+    def change(text):
+        return text.replace("a", "ą/").replace("e", '"ę')
+
+    def sheet_names(match):
+        # Excel does not allow each character in them, nor more than 31.
+        return match[0].replace("ą/", "ą").replace('"ę', "ę")
+
+    translated = re.sub(r"(<target[^>]*>)(.*?)(</target>)", target, xliff, flags=re.S)
+    return re.sub(r'<file original="xl/workbook.xml".*?</file>', sheet_names, translated, flags=re.S)
+
+
+def batches(names):
+    return [names[i : i + BATCH] for i in range(0, len(names), BATCH)]
+
+
+def tikal_each(command, names, result, options, directory):
+    """Works on some files, going on after the ones that make Tikal stop."""
+    while names:
+        tikal(command, *names, *options, cwd=directory)
+        done = [(directory / result(name)).exists() for name in names]
+        # The file Tikal stopped at may have been started, so the next one tells.
+        stopped = done.index(False) if False in done else len(names)
+        names = names[max(stopped, 1) :]
+
+
+def tikal_extract(names, options, directory):
+    tikal_each("-x", names, "{}.xlf".format, options, directory)
+
+
+def tikal_merge(names, options, directory):
+    names = [f"{name}.xlf" for name in names]
+    options = [*options, "-oe", "UTF-8"]
+    tikal_each("-m", names, lambda name: merged_name(name[: -len(".xlf")]), options, directory)
+
+
+def merged_name(name):
+    return Path(name).with_suffix(f".out.{format}")
+
+
+def content(path, subfilter, option):
+    """Every string of a merged file with its place, or None if it is not readable.
+
+    Okapi changes whitespace, comments and tags even around texts it did not change,
+    so the files themselves cannot be compared.
+    """
+    if format == "html" and path.parent.name == "okapi":
+        # Tikal writes UTF-8, but does not always change what the document says.
+        write(path, re.sub(r"(?i)(charset=[\"']?)[\w-]+", r"\1utf-8", read(path)))
+    output = path.with_suffix(".strings")
+    if format == "json":
+        option = ["-c", str(subfilter or configs / "okf_json@path.fprm")]
+    result = rust("extract", str(path), "-sl", "en", *option, "-o", str(output), cwd=work)
+    if result.returncode:
+        return None
+    text = read(output)
+    if format == "html" or subfilter:
+        # Okapi may add a tag, which takes a number, and removes whitespace.
+        text = re.sub(r"\[#\$\w*dp\d+\]|okp:inputEncoding=\"[^\"]*\"|[ \t]+", "", text)
+    if subfilter:
+        text = re.sub(r"(resname=\"[^\"]*)_\d+\"", r"\1\"", text)
+    return text
+
+
+def texts(xliff, element):
+    """The texts of all units without their codes, as Okapi can split codes on a merge."""
+    found = re.findall(rf"<{element}[^>]*>(.*?)</{element}>", xliff, flags=re.S)
+    plain = (re.sub(r"<(bpt|ept|ph)\b.*?</\1>", "", text, flags=re.S) for text in found)
+    return [text for text in plain if text.strip()]
+
+
+class Comparison:
+    def __init__(self, config):
+        self.title = config.name if config else "default configuration"
+        name = config.stem if config else "default"
+        self.directory = work / name
+        shutil.rmtree(self.directory, ignore_errors=True)
+        self.theirs, self.ours = self.directory / "okapi", self.directory / "rust"
+        self.theirs.mkdir(parents=True)
+        self.ours.mkdir()
+        self.names = [f"{i:04}.{format}" for i in range(len(files))]
+        for file, name in zip(files, self.names):
+            shutil.copy(file, self.theirs / name)
+            shutil.copy(file, self.ours / name)
+        # Tikal finds a configuration by name in the current directory.
+        filter_id, self.option = FILTER, []
+        if config:
+            filter_id = config.stem if "@" in config.stem else f"{filter_id}@{config.stem}"
+            copy = self.theirs / f"{filter_id}.fprm"
+            shutil.copy(config, copy)
+            self.option = ["-c", str(copy)]
+        for other in configs.glob("*.fprm"):
+            # A configuration can name another one as its subfilter.
+            shutil.copy(other, self.theirs)
+        self.subfilter = config if config and "\nsubfilter=" in read(config) else None
+        self.options = ["-fc", filter_id, "-ie", "UTF-8", "-sl", "en", "-tl", "pl"]
+        self.reading = self.option if FILTER == "okf_openxml" else []
+        columns = [".sourceColumns=", ".targetColumns="]
+        self.has_pairs = bool(config) and all(key in read(config) for key in columns)
+        if self.has_pairs:
+            # In a merged file, the source columns are not to go over the target columns again.
+            text = read(config).replace(".sourceColumns=", ".excludedColumns=")
+            text = re.sub(r"(ColumnsJoined|ExplicitlySpecified)\.b=true", r"\1.b=false", text)
+            write(self.directory / "reading.fprm", text)
+            self.reading = ["-c", str(self.directory / "reading.fprm")]
+        self.lines, self.counts = [], {}
+
+    def count(self, what):
+        self.counts[what] = self.counts.get(what, 0) + 1
+
+    def start_extracting(self):
+        """Runs the port and starts Tikal, which skips files that the port rejects."""
+
+        def run(name):
+            return rust("extract", name, "-sl", "en", "-tl", "pl", *self.option, cwd=self.ours)
+
+        self.results = list(jobs.map(run, self.names))
+        accepted = [r.returncode == 0 for r in self.results]
+        self.good = [name for name, good in zip(self.names, accepted) if good]
+        rest = [name for name, good in zip(self.names, accepted) if not good]
+        groups = [*batches(self.good), *([name] for name in rest)]
+        return [jobs.submit(tikal_extract, group, self.options, self.theirs) for group in groups]
+
+    def compare_xliff(self):
+        for file, name, result in zip(files, self.names, self.results):
+            theirs = self.theirs / f"{name}.xlf"
+            # A failed run can leave the start of a file behind.
+            accepted = theirs.exists() and "</xliff>" in read(theirs)
+            if result.returncode or not accepted:
+                both = result.returncode and not accepted
+                who = "both" if both else "the port" if result.returncode else "Okapi"
+                self.count(f"rejected by {who}")
+                if not both:
+                    reason = result.stderr.strip().removeprefix("error: ")
+                    self.lines.append(f"  only {who} rejects {file.name} ({name}) {reason}")
+                continue
+            expected = escaped_once(read(theirs))
+            actual = read((self.ours / f"{name}.xlf"))
+            if expected == actual:
+                self.count("identical XLIFF")
+                continue
+            self.count("different XLIFF")
+            sides = expected.splitlines(), actual.splitlines()
+            diff = list(difflib.unified_diff(*sides, "okapi", "port", n=0, lineterm=""))[2:8]
+            shown = "\n    ".join(line[:300] for line in diff)
+            self.lines.append(f"  XLIFF differs for {file.name} ({name})\n    {shown}")
+
+    def start_merging(self):
+        """Both merge the same translated file, the one that Tikal wrote."""
+        self.mergeable = []
+        for name in self.good:
+            theirs = self.theirs / f"{name}.xlf"
+            text = read(theirs) if theirs.exists() else ""
+            if "</xliff>" not in text:
+                continue
+            self.mergeable.append(name)
+            for side in (self.theirs, self.ours):
+                write(side / f"{name}.xlf", pseudo_translate(text))
+        groups = batches(self.mergeable)
+        return [jobs.submit(tikal_merge, group, self.options, self.theirs) for group in groups]
+
+    def compare_merged(self):
+        def run(name):
+            result = rust("merge", name, f"{name}.xlf", *self.option, cwd=self.ours)
+            same = ["-sl", "en", "-tl", "en", "-o", f"{name}.same.xlf"]
+            rust("extract", name, *same, *self.option, cwd=self.ours)
+            same = ["-o", f"{name}.same"]
+            rust("merge", name, f"{name}.same.xlf", *same, *self.option, cwd=self.ours)
+            merged = merged_name(name)
+            outputs = [side / merged for side in (self.theirs, self.ours)]
+            strings = [content(path, self.subfilter, self.reading) if path.exists() else None for path in outputs]
+            return result, [path.exists() for path in outputs], strings
+
+        for name, (result, exist, (expected, actual)) in zip(
+            self.mergeable, jobs.map(run, self.mergeable)
+        ):
+            source = files[self.names.index(name)].name
+            unchanged = self.ours / f"{name}.same"
+            is_same = unchanged.exists() and unchanged.read_bytes() == (self.ours / name).read_bytes()
+            # With pairs of columns, the texts go into the target columns in any case.
+            if not is_same and not (self.has_pairs and unchanged.exists()):
+                self.lines.append(f"  an empty translation changes {source} ({name})")
+            if FILTER == "okf_openxml":
+                self.compare_document(name, source, exist, (expected, actual), result)
+            elif not all(exist):
+                self.count("failed merges")
+                self.lines.append(f"  merge of {source} ({name}) failed: {result.stderr[-200:]}")
+            elif expected is None and actual is not None:
+                self.count("merged unreadably by Okapi")
+            elif expected == actual:
+                self.count("equal after merging")
+            else:
+                self.count("different after merging")
+                self.lines.append(f"  merged strings differ for {source} ({name})")
+
+    def compare_document(self, name, source, exist, strings, result):
+        """Okapi writes some documents that nobody can read, so the merged files of both
+        have to say what the translation does."""
+        translated = texts(read(self.ours / f"{name}.xlf"), "target")
+        # An address in a DOCX file can be translated without its escapes.
+        translated = [text.replace("&amp;quot;", '"') for text in translated]
+        for who, exists, merged in zip(("Okapi", "the port"), exist, strings):
+            found = [text.replace("&amp;quot;", '"') for text in texts(merged or "", "source")]
+            if self.has_pairs:
+                # Target columns can have other texts, which the port leaves as they are. Two
+                # headers of a table with the same text get a number from the port.
+                rest = iter(found)
+                is_translated = all(
+                    any(re.fullmatch(re.escape(text) + r"\d*", other) for other in rest)
+                    for text in translated
+                )
+            else:
+                is_translated = found == translated
+            if exists and merged is not None and is_translated:
+                self.count(f"translated by {who}")
+                continue
+            how = "failed" if not exists else "is unreadable" if merged is None else "differs"
+            self.count(f"where the merge by {who} {how}")
+            if who != "Okapi":
+                as_okapi = ", as by Okapi" if merged is not None and merged == strings[0] else ""
+                self.lines.append(f"  the merge {how} for {source} ({name}){as_okapi} {result.stderr[-200:]}")
+
+    def report(self):
+        counts = ", ".join(f"{number} {what}" for what, number in sorted(self.counts.items()))
+        return "\n".join([f"{self.title}: {len(files)} files, {counts}", *self.lines])
+
+
+unique = {}
+for path in sorted(corpus.rglob("*")):
+    if path.suffix.lower() in SUFFIXES and path.is_file() and path.stat().st_size:
+        unique.setdefault(path.read_bytes(), path)
+files = list(unique.values())
+
+comparisons = [Comparison(config) for config in [None, *CONFIGS]]
+steps = [("start_extracting", "compare_xliff"), ("start_merging", "compare_merged")]
+for step, compare in steps:
+    running = [getattr(comparison, step)() for comparison in comparisons]
+    for comparison, tasks in zip(comparisons, running):
+        for task in tasks:
+            task.result()
+        getattr(comparison, compare)()
+for comparison in comparisons:
+    print(comparison.report())

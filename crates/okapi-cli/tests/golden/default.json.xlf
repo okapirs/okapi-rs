@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="default.json" source-language="en" target-language="pl" datatype="x-application/json" okp:inputEncoding="UTF-8">
+<body>
+<group id="sg1">
+<trans-unit id="tu1" resname="markup" xml:space="preserve">
+<source xml:lang="en">x&lt;b>&amp;]]&gt; "q" 'z' http://example.com/b</source>
+<target xml:lang="pl">x&lt;b>&amp;]]&gt; "q" 'z' http://example.com/b</target>
+</trans-unit>
+<trans-unit id="tu2" resname="k\/é" xml:space="preserve">
+<source xml:lang="en">éé😀	tab
+new line&#13;return</source>
+<target xml:lang="pl">éé😀	tab
+new line&#13;return</target>
+</trans-unit>
+<trans-unit id="tu3" resname="empty" xml:space="preserve">
+<source xml:lang="en"></source>
+<target xml:lang="pl"></target>
+</trans-unit>
+<trans-unit id="tu4" resname="spaces" xml:space="preserve">
+<source xml:lang="en">  </source>
+<target xml:lang="pl">  </target>
+</trans-unit>
+<trans-unit id="tu5" resname="word" xml:space="preserve">
+<source xml:lang="en">single "quoted"</source>
+<target xml:lang="pl">single "quoted"</target>
+</trans-unit>
+<group id="sg2">
+<group id="sg3">
+<trans-unit id="tu6" resname="o" xml:space="preserve">
+<source xml:lang="en">in an object</source>
+<target xml:lang="pl">in an object</target>
+</trans-unit>
+</group>
+<group id="sg4">
+</group>
+</group>
+<trans-unit id="tu7" resname="a&lt;b>&amp;\&quot;" xml:space="preserve">
+<source xml:lang="en">key with markup</source>
+<target xml:lang="pl">key with markup</target>
+</trans-unit>
+<trans-unit id="tu8" resname="nbsp" xml:space="preserve">
+<source xml:lang="en">a b</source>
+<target xml:lang="pl">a b</target>
+</trans-unit>
+</group>
+</body>
+</file>
+</xliff>

@@ -1,0 +1,10 @@
+{
+  "markup" : "x<b>&]]> \"q\" 'z' http://example.com/b",
+  "k\/\u00e9" : "é\u00e9\ud83d\ude00\ttab\nnew line\rreturn" ,
+  /* comment /* nested */ */ "empty": "", "spaces" : "  ",
+  word: 'single "quoted"', // to the end of the line
+  "number": -1.5e3, "word": sym_1, "list": ["skipped", {"o": "in an object"}, ["skipped"]],
+  # another comment
+  "a<b>&\"": "key with markup", <!-- html -->
+  "nbsp": "a b"
+}

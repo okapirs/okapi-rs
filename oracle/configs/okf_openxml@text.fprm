@@ -1,0 +1,15 @@
+#v1
+bPreferenceTranslateDocProperties.b=false
+bPreferenceTranslateComments.b=false
+bPreferenceTranslateWordHeadersFooters.b=false
+bPreferenceTranslateWordHidden.b=true
+bPreferenceTranslateWordExcludeGraphicMetaData.b=true
+translateWordGraphicDescription.b=true
+bPreferenceAddTabAsCharacter.b=true
+bPreferenceAddLineSeparatorAsCharacter.b=true
+sPreferenceLineSeparatorReplacement=$0a$
+bPreferenceReplaceNoBreakHyphenTag.b=true
+bPreferenceIgnoreSoftHyphenTag.b=true
+tsComplexFieldDefinitionsToExtract.i=2
+cfd0=PAGEREF
+cfd1=TOC

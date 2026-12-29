@@ -1,0 +1,9 @@
+#v1
+bPreferenceTranslateExcelExcludeColors.b=true
+tsExcelExcludedColors.i=3
+ccc0=FF0000
+ccc1=FFC000
+ccc2=0000FF
+excelStyleConfigurations.number.i=2
+excelStyleConfigurations.0.namePattern=Heading.*|Title
+excelStyleConfigurations.1.namePattern=Good|Bad

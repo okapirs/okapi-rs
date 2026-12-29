@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="structure.html" source-language="en" target-language="pl" datatype="html" okp:inputEncoding="UTF-8" okp:configId="okf_html@structure.fprm">
+<body>
+<trans-unit id="tu1">
+<source xml:lang="en">Structure</source>
+<target xml:lang="pl">Structure</target>
+</trans-unit>
+<group id="sg1" resname="intro-id">
+<trans-unit id="tu2" resname="first-id" restype="x-paragraph" xml:space="preserve">
+<source xml:lang="en">Text <bpt id="1">&lt;code></bpt>x   y<ept id="1">&lt;/code></ept> </source>
+<target xml:lang="pl">Text <bpt id="1">&lt;code></bpt>x   y<ept id="1">&lt;/code></ept> </target>
+</trans-unit>
+<trans-unit id="tu3">
+<source xml:lang="en">protected <bpt id="1">&lt;b></bpt>all<ept id="1">&lt;/b></ept></source>
+<target xml:lang="pl">protected <bpt id="1">&lt;b></bpt>all<ept id="1">&lt;/b></ept></target>
+</trans-unit>
+<trans-unit id="tu4">
+<source xml:lang="en">end</source>
+<target xml:lang="pl">end</target>
+</trans-unit>
+</group>
+<group id="sg2" resname="menu-class">
+<trans-unit id="tu6" restype="x-value">
+<source xml:lang="en">First</source>
+<target xml:lang="pl">First</target>
+</trans-unit>
+<trans-unit id="tu5" resname="one-id" restype="x-li">
+<source xml:lang="en">Item <bpt id="1">&lt;b></bpt>one<ept id="1">&lt;/b></ept></source>
+<target xml:lang="pl">Item <bpt id="1">&lt;b></bpt>one<ept id="1">&lt;/b></ept></target>
+</trans-unit>
+<trans-unit id="tu8" restype="x-summary">
+<source xml:lang="en">Sizes</source>
+<target xml:lang="pl">Sizes</target>
+</trans-unit>
+<group id="sg3">
+<trans-unit id="tu9">
+<source xml:lang="en">not a unit</source>
+<target xml:lang="pl">not a unit</target>
+</trans-unit>
+<trans-unit id="tu10" restype="x-td">
+<source xml:lang="en">cell</source>
+<target xml:lang="pl">cell</target>
+</trans-unit>
+</group>
+<trans-unit id="tu7" restype="x-li">
+<source xml:lang="en">Item two<ph id="1">[#$sg3]</ph>tail</source>
+<target xml:lang="pl">Item two<ph id="1">[#$sg3]</ph>tail</target>
+</trans-unit>
+</group>
+<trans-unit id="tu11" restype="x-paragraph" xml:space="preserve">
+<source xml:lang="en">spaces   kept</source>
+<target xml:lang="pl">spaces   kept</target>
+</trans-unit>
+<trans-unit id="tu12" restype="x-paragraph" xml:space="preserve">
+<source xml:lang="en">A <bpt id="1">&lt;![CDATA[</bpt> b &lt; c <ept id="1">]]&gt;</ept> d <bpt id="2">&lt;span xml:lang="en"></bpt>e<ept id="2">&lt;/span></ept></source>
+<target xml:lang="pl">A <bpt id="1">&lt;![CDATA[</bpt> b &lt; c <ept id="1">]]&gt;</ept> d <bpt id="2">&lt;span xml:lang="en"></bpt>e<ept id="2">&lt;/span></ept></target>
+</trans-unit>
+</body>
+</file>
+</xliff>

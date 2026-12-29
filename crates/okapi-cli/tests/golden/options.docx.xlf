@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="word/_rels/document.xml.rels" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@options.fprm">
+<body>
+<trans-unit id="NBBB3DED7-tu1">
+<source xml:lang="en">mailto:a@example.com</source>
+<target xml:lang="pl">mailto:a@example.com</target>
+</trans-unit>
+<trans-unit id="NBBB3DED7-tu2">
+<source xml:lang="en">it&amp;apos;s &amp;#x00a0;&amp;quot;&amp;lt;1&amp;gt;</source>
+<target xml:lang="pl">it&amp;apos;s &amp;#x00a0;&amp;quot;&amp;lt;1&amp;gt;</target>
+</trans-unit>
+</body>
+</file>
+<file original="word/document.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@options.fprm">
+<body>
+<trans-unit id="NFDBB2FA9-tu1" xml:space="preserve">
+<source xml:lang="en"><bpt id="1">&lt;run1></bpt>Press <ph id="4">{0}</ph> now<ph id="2">&lt;run2/></ph><ph id="3">&lt;run3/></ph><ept id="1">&lt;/run1></ept></source>
+<target xml:lang="pl"><bpt id="1">&lt;run1></bpt>Press <ph id="4">{0}</ph> now<ph id="2">&lt;run2/></ph><ph id="3">&lt;run3/></ph><ept id="1">&lt;/run1></ept></target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu2" xml:space="preserve">
+<source xml:lang="en">&#13;a
+ba
+b</source>
+<target xml:lang="pl">&#13;a
+ba
+b</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu3" xml:space="preserve">
+<source xml:lang="en"><ph id="1">&lt;tags1/></ph>it’s&#13;<ph id="2">&lt;tags2/></ph><ph id="3">&lt;run3/></ph></source>
+<target xml:lang="pl"><ph id="1">&lt;tags1/></ph>it’s&#13;<ph id="2">&lt;tags2/></ph><ph id="3">&lt;run3/></ph></target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu4" xml:space="preserve">
+<source xml:lang="en">😀Press <ph id="1">{0}</ph> nowaहc &lt;b></source>
+<target xml:lang="pl">😀Press <ph id="1">{0}</ph> nowaहc &lt;b></target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu6" xml:space="preserve">
+<source xml:lang="en">R&amp;D゙שלום</source>
+<target xml:lang="pl">R&amp;D゙שלום</target>
+</trans-unit>
+<trans-unit id="NFDBB2FA9-tu7" xml:space="preserve">
+<source xml:lang="en"><ph id="1">&lt;tags1/></ph> <ph id="2">&lt;tags2/></ph></source>
+<target xml:lang="pl"><ph id="1">&lt;tags1/></ph> <ph id="2">&lt;tags2/></ph></target>
+</trans-unit>
+</body>
+</file>
+<file original="word/footnotes.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@options.fprm">
+<body>
+<trans-unit id="N98587F89-tu1" xml:space="preserve">
+<source xml:lang="en"></source>
+<target xml:lang="pl"></target>
+</trans-unit>
+<trans-unit id="N98587F89-tu1-sub1" xml:space="preserve">
+<source xml:lang="en">Draft</source>
+<target xml:lang="pl">Draft</target>
+</trans-unit>
+</body>
+</file>
+<file original="docProps/core.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@options.fprm">
+<body>
+<trans-unit id="tu2" xml:space="preserve">
+<source xml:lang="en">A &amp; b</source>
+<target xml:lang="pl">A &amp; b</target>
+</trans-unit>
+<trans-unit id="tu3" restype="x-cdata" xml:space="preserve">
+<source xml:lang="en">b &lt;c></source>
+<target xml:lang="pl">b &lt;c></target>
+</trans-unit>
+<trans-unit id="tu4" xml:space="preserve">
+<source xml:lang="en">d</source>
+<target xml:lang="pl">d</target>
+</trans-unit>
+<trans-unit id="tu6" xml:space="preserve">
+<source xml:lang="en">A &amp; b</source>
+<target xml:lang="pl">A &amp; b</target>
+</trans-unit>
+</body>
+</file>
+<file original="word/numbering.xml" source-language="en" target-language="pl" datatype="x-undefined" okp:inputEncoding="UTF-8" okp:configId="okf_openxml@options.fprm">
+<body>
+<trans-unit id="N83002DA3-tu1">
+<source xml:lang="en"><ph id="1">%1</ph>.</source>
+<target xml:lang="pl"><ph id="1">%1</ph>.</target>
+</trans-unit>
+</body>
+</file>
+</xliff>

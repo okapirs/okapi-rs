@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="embedded.json" source-language="en" target-language="pl" datatype="x-application/json" okp:inputEncoding="UTF-8" okp:configId="okf_json@embedded.fprm">
+<body>
+<group id="sg1">
+<group id="sg1_ssf1" resname="sub-filter:/body">
+<trans-unit id="sg1_sf1_tu1" restype="x-h1">
+<source xml:lang="en">A <bpt id="1">&lt;b></bpt>bold<ept id="1">&lt;/b></ept> title</source>
+<target xml:lang="pl">A <bpt id="1">&lt;b></bpt>bold<ept id="1">&lt;/b></ept> title</target>
+</trans-unit>
+<group id="sg1_sf1_sg1" resname="d-id">
+<trans-unit id="sg1_sf1_tu3" restype="x-title">
+<source xml:lang="en">A &amp; B</source>
+<target xml:lang="pl">A &amp; B</target>
+</trans-unit>
+<trans-unit id="sg1_sf1_tu4" restype="x-alt">
+<source xml:lang="en">😀</source>
+<target xml:lang="pl">😀</target>
+</trans-unit>
+<trans-unit id="sg1_sf1_tu2" restype="x-paragraph">
+<source xml:lang="en">Café <it id="1" pos="open">&lt;img src='x.png' [#$sg1_sf1_tu4]&gt;</it> …</source>
+<target xml:lang="pl">Café <it id="1" pos="open">&lt;img src='x.png' [#$sg1_sf1_tu4]&gt;</it> …</target>
+</trans-unit>
+</group>
+</group>
+<group id="sg2">
+<group id="sg3">
+<group id="sg3_ssf2" resname="sub-filter:/list/html">
+<trans-unit id="sg3_sf2_tu2" resname="Plain \&quot;text\&quot; &amp; more" restype="x-alt">
+<source xml:lang="en">Link</source>
+<target xml:lang="pl">Link</target>
+</trans-unit>
+<trans-unit id="sg3_sf2_tu1" resname="Plain \&quot;text\&quot; &amp; more" restype="x-paragraph">
+<source xml:lang="en"><bpt id="1">&lt;a href="/x.html" alt='[#$sg3_sf2_tu2]'></bpt>x<ept id="1">&lt;/a></ept> [#$tu1]</source>
+<target xml:lang="pl"><bpt id="1">&lt;a href="/x.html" alt='[#$sg3_sf2_tu2]'></bpt>x<ept id="1">&lt;/a></ept> [#$tu1]</target>
+</trans-unit>
+</group>
+<group id="sg3_ssf3" resname="sub-filter:/list/text">
+</group>
+</group>
+</group>
+<group id="sg4">
+<group id="sg4_ssf4" resname="sub-filter:/object/id">
+<trans-unit id="sg4_sf4_tu2" resname="T-1" maxwidth="40" size-unit="pixel" restype="x-summary">
+<source xml:lang="en">S</source>
+<target xml:lang="pl">S</target>
+<note annotates="source" from="description">For the translator</note>
+</trans-unit>
+<group id="sg4_sf4_sg1" resname="/object/id_3">
+</group>
+<trans-unit id="sg4_sf4_tu1" resname="T-1" maxwidth="40" size-unit="pixel">
+<source xml:lang="en">cell<ph id="1">[#$sg4_sf4_sg1]</ph></source>
+<target xml:lang="pl">cell<ph id="1">[#$sg4_sf4_sg1]</ph></target>
+<note annotates="source" from="description">For the translator</note>
+</trans-unit>
+</group>
+<trans-unit id="tu1" resname="T-1" maxwidth="40" size-unit="pixel" xml:space="preserve">
+<source xml:lang="en">&lt;p>not HTML here&lt;/p></source>
+<target xml:lang="pl">&lt;p>not HTML here&lt;/p></target>
+<note annotates="source" from="description">For the translator</note>
+</trans-unit>
+</group>
+</group>
+</body>
+</file>
+</xliff>
