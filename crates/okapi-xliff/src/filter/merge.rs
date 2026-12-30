@@ -171,12 +171,15 @@ pub(super) fn merge(
 enum Piece<'t> {
     Text(Cow<'t, str>),
     Code(Key<'t>),
-    Segment(Cow<'t, str>),
+    Segment(&'t str),
     SegmentEnd,
 }
 
 /// What a code is known by in the translated file.
 type Key<'t> = (CodeKind, Cow<'t, str>);
+
+/// A code, and the id of the segment that it is in.
+type Place<'t> = (Option<&'t str>, Key<'t>);
 
 /// What to write in a target.
 enum Part<'t, 'x> {
@@ -228,12 +231,15 @@ impl UnitMerge<'_> {
         let own_target = own_target.filter(|own| self.has_targets && !own.content.is_empty());
         let extracted = own_target.map_or(&unit.source, |own| &own.content);
         let has_segments = extracted.is_segmented || unit.source.is_segmented;
-        // A target can still lack segments of the source.
-        let has_those_of = |own: &Container<'_>| {
-            own.is_segmented && segment_ids(own).eq(segment_ids(&translated.content))
-        };
-        if extracted.is_segmented && !has_those_of(extracted) && !has_those_of(&unit.source) {
-            issues.push(IssueKind::SegmentsChanged);
+        if extracted.is_segmented && !segment_ids(extracted).eq(segment_ids(&translated.content)) {
+            // It can have lacked some of the source, which are there now.
+            let mut of_source = segment_ids(&unit.source);
+            let is_completed = unit.source.is_segmented
+                && of_source.clone().eq(segment_ids(&translated.content))
+                && segment_ids(extracted).all(|id| of_source.any(|other| other == id));
+            if !is_completed {
+                issues.push(IssueKind::SegmentsChanged);
+            }
         }
 
         let state = |own: &Option<Cow<'_, str>>, new: &Option<Cow<'_, str>>| {
@@ -460,30 +466,25 @@ struct Restored<'t, 'x> {
 impl<'t, 'x> Codes<'t, 'x> {
     /// Looks up the codes of a translation.
     fn restore(mut self, pieces: Vec<Piece<'t>>, issues: &mut Vec<IssueKind>) -> Restored<'t, 'x> {
-        let by_key = |container: &'t Container<'x>| {
-            let mut codes: HashMap<_, Vec<_>> = HashMap::new();
-            for code in codes_of(container) {
-                codes.entry(key(code)).or_default().push(code);
-            }
-            codes
-        };
-        let of_source = by_key(self.source);
-        let of_target = self.target.map(by_key).unwrap_or_default();
-        // A segment that stays keeps its own codes, wherever it is now.
-        let (mut of_unchanged, mut of_changed) = (HashMap::new(), HashMap::new());
-        for part in self.target.iter().flat_map(|target| &target.parts) {
-            let id = part.id.as_deref();
-            let own = id.filter(|&id| self.unchanged.contains_key(id));
-            let codes = match own {
-                Some(id) => of_unchanged.entry(id).or_default(),
-                None => &mut of_changed,
-            };
-            for code in &part.fragment.codes {
-                let same: &mut VecDeque<_> = codes.entry(key(code)).or_default();
-                same.push_back(code);
+        let mut wanted = HashMap::new();
+        let mut segment = None;
+        for piece in &pieces {
+            match piece {
+                Piece::Text(_) => {}
+                Piece::Segment(id) => segment = Some(*id),
+                Piece::SegmentEnd => segment = None,
+                Piece::Code(key) => *wanted.entry((segment, key.clone())).or_default() += 1,
             }
         }
-        let mut segment_codes = None;
+        let mut of_source = Pool::new(self.source, &wanted);
+        let mut of_target = self.target.map(|target| Pool::new(target, &wanted));
+        let codes = self.target.into_iter().chain([self.source]);
+        let marks = codes
+            .flat_map(codes_of)
+            .filter(|code| code.written_mark().is_some());
+        let mark_ends: HashMap<_, _> = marks
+            .filter_map(|code| Some((code.closes?, code)))
+            .collect();
         let mut reported = HashSet::new();
         let mut report = |kind: IssueKind| {
             if reported.insert(kind.clone()) {
@@ -514,31 +515,39 @@ impl<'t, 'x> Codes<'t, 'x> {
             match piece {
                 Piece::Text(text) => push_text(&mut parts, text),
                 Piece::Segment(id) => {
-                    segment_codes = of_unchanged.remove(id.as_ref());
-                    parts.push(Part::Segment(id));
+                    segment = Some(id);
+                    parts.push(Part::Segment(id.into()));
                 }
                 Piece::SegmentEnd => {
-                    segment_codes = None;
+                    segment = None;
                     parts.push(Part::SegmentEnd);
                 }
                 Piece::Code(key) => {
-                    let own = of_target.get(&key);
-                    let Some(codes) = own.or_else(|| of_source.get(&key)) else {
-                        report(IssueKind::UnknownCode(key.1.into_owned()));
-                        continue;
-                    };
-                    let id = key.1.clone();
-                    let unused = segment_codes.as_mut().unwrap_or(&mut of_changed);
-                    let unused = unused.get_mut(&key).and_then(VecDeque::pop_front);
-                    let used = uses.entry(key).or_default();
-                    let code = match own {
-                        Some(_) => unused,
-                        None => codes.get(*used).copied(),
+                    let place = (segment, key);
+                    let key = &place.1;
+                    let used = uses.entry(key.clone()).or_default();
+                    let added = of_source.take_own(&place);
+                    let of_target = of_target.as_mut().filter(|own| own.all.contains_key(key));
+                    let (code, all) = match (of_target, of_source.all.get(key)) {
+                        (Some(own), all) => {
+                            // The target can have lacked one of the source.
+                            let is_lacking = all.is_some_and(|all| *used < all.len());
+                            let code = own.take(&place).or(added.filter(|_| is_lacking));
+                            (code, &own.all[key])
+                        }
+                        (None, Some(all)) => {
+                            let others = of_source.others.get_mut(key);
+                            (added.or_else(|| others?.pop_front()), all)
+                        }
+                        (None, None) => {
+                            report(IssueKind::UnknownCode(place.1.1.into_owned()));
+                            continue;
+                        }
                     };
                     let code = code.unwrap_or_else(|| {
                         repeats = true;
-                        report(IssueKind::RepeatedCode(id.into_owned()));
-                        codes[0]
+                        report(IssueKind::RepeatedCode(key.1.clone().into_owned()));
+                        all[0]
                     });
                     *used += 1;
                     let code = match (code.written_mark(), code.kind) {
@@ -548,7 +557,7 @@ impl<'t, 'x> Codes<'t, 'x> {
                         }
                         (Some(_), _) => {
                             let start = open_marks.pop().and_then(|open| open.opens);
-                            let partner = codes.iter().find(|code| code.closes == start);
+                            let partner = start.and_then(|start| mark_ends.get(&start));
                             partner.copied().unwrap_or(code)
                         }
                         (None, _) => code,
@@ -562,7 +571,7 @@ impl<'t, 'x> Codes<'t, 'x> {
         for code in expected.clone() {
             let key = key(code);
             // If the source does not have it, the translation can do without it.
-            let is_needed = of_source.contains_key(&key);
+            let is_needed = of_source.all.contains_key(&key);
             let used = uses.get(&key).copied().unwrap_or_default();
             let id = key.1.clone();
             let count = counts.entry(key).or_default();
@@ -594,6 +603,50 @@ impl<'t, 'x> Codes<'t, 'x> {
             repeats,
             unchanged: self.unchanged,
         }
+    }
+}
+
+/// The codes of a text that its translation has not used yet.
+struct Pool<'t, 'x> {
+    /// Those of the segments that still have as many of the kind, wherever they are now.
+    own: HashMap<Place<'t>, VecDeque<&'t Code<'x>>>,
+    /// The other ones, which are used in the order of the text.
+    others: HashMap<Key<'t>, VecDeque<&'t Code<'x>>>,
+    /// All of them, used or not.
+    all: HashMap<Key<'t>, Vec<&'t Code<'x>>>,
+}
+
+impl<'t, 'x> Pool<'t, 'x> {
+    /// `wanted` says how many codes the translation has at each place.
+    fn new(container: &'t Container<'x>, wanted: &HashMap<Place<'t>, usize>) -> Self {
+        let places = container.parts.iter().flat_map(|part| {
+            let id = part.id.as_deref().filter(|_| container.is_segmented);
+            let codes = part.fragment.codes.iter();
+            codes.map(move |code| ((id, key(code)), code))
+        });
+        let mut own: HashMap<_, VecDeque<_>> = HashMap::new();
+        let mut all: HashMap<_, Vec<_>> = HashMap::new();
+        for (place, code) in places.clone() {
+            all.entry(place.1.clone()).or_default().push(code);
+            own.entry(place).or_default().push_back(code);
+        }
+        own.retain(|place, codes| wanted.get(place) == Some(&codes.len()));
+        let mut others: HashMap<_, VecDeque<_>> = HashMap::new();
+        for (place, code) in places {
+            if !own.contains_key(&place) {
+                others.entry(place.1).or_default().push_back(code);
+            }
+        }
+        Self { own, others, all }
+    }
+
+    fn take(&mut self, place: &Place<'t>) -> Option<&'t Code<'x>> {
+        let own = self.take_own(place);
+        own.or_else(|| self.others.get_mut(&place.1)?.pop_front())
+    }
+
+    fn take_own(&mut self, place: &Place<'t>) -> Option<&'t Code<'x>> {
+        self.own.get_mut(place)?.pop_front()
     }
 }
 
@@ -655,7 +708,7 @@ fn pieces<'t>(container: &'t Container<'_>, with_segments: bool) -> Vec<Piece<'t
         let id = part.id.as_ref();
         let id = id.filter(|_| with_segments && container.is_segmented);
         if let Some(id) = id {
-            pieces.push(Piece::Segment(id.as_ref().into()));
+            pieces.push(Piece::Segment(id));
         }
         let mut copied = 0;
         let fragment = &part.fragment;
@@ -672,7 +725,7 @@ fn pieces<'t>(container: &'t Container<'_>, with_segments: bool) -> Vec<Piece<'t
     pieces
 }
 
-fn segment_ids<'t>(container: &'t Container<'_>) -> impl Iterator<Item = &'t str> {
+fn segment_ids<'t>(container: &'t Container<'_>) -> impl Iterator<Item = &'t str> + Clone {
     container.parts.iter().filter_map(|part| part.id.as_deref())
 }
 
@@ -708,7 +761,7 @@ fn segments<'t>(container: &'t Container<'_>) -> Vec<(&'t str, Vec<Piece<'t>>)> 
     let mut current = None;
     for piece in pieces(container, true) {
         match piece {
-            Piece::Segment(Cow::Borrowed(id)) => current = Some((id, Vec::new())),
+            Piece::Segment(id) => current = Some((id, Vec::new())),
             Piece::SegmentEnd => segments.extend(current.take()),
             piece => {
                 if let Some((_, pieces)) = &mut current {
