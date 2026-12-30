@@ -238,14 +238,7 @@ impl<'x> UnitReader<'x> {
             return Ok(c);
         }
         let name = reference.decode().map_err(|error| self.error(error))?;
-        match name.as_ref() {
-            "lt" => Ok('<'),
-            "gt" => Ok('>'),
-            "amp" => Ok('&'),
-            "quot" => Ok('"'),
-            "apos" => Ok('\''),
-            _ => Err(ReadError::UnknownEntity(name.into_owned())),
-        }
+        predefined_entity(&name).ok_or_else(|| ReadError::UnknownEntity(name.into_owned()))
     }
 
     /// Reads the text up to the end of the current element, nested elements included.
@@ -340,6 +333,18 @@ impl<'x> UnitReader<'x> {
                 event => self.text(event, &mut text)?,
             }
         }
+    }
+}
+
+/// The character that an entity of XML itself stands for.
+pub(crate) fn predefined_entity(name: &str) -> Option<char> {
+    match name {
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "amp" => Some('&'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => None,
     }
 }
 

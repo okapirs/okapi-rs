@@ -427,7 +427,10 @@ fn text_around_other_units_does_not_break_elements() {
     let (output, report) = translate(&filter, input, &[(&source, "1")]);
     assert_eq!(output, expected.replace("1 three", "1"));
     let issues: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
-    let expected = [&IssueKind::MissingCode(1), &IssueKind::MisplacedCodes];
+    let expected = [
+        &IssueKind::MissingCode("1".to_owned()),
+        &IssueKind::MisplacedCodes,
+    ];
     assert_eq!(issues, expected);
 
     // With a subfilter, the text stays as it is then.
@@ -746,7 +749,10 @@ fn unknown_codes_do_not_break_the_xml() {
     ] {
         let (output, issues) = retarget(filter, input, "foo", &target);
         assert_eq!(output, expected);
-        assert!(issues.contains(&IssueKind::UnknownCode(99)), "{issues:?}");
+        assert!(
+            issues.contains(&IssueKind::UnknownCode("99".to_owned())),
+            "{issues:?}"
+        );
     }
 }
 
@@ -1432,7 +1438,7 @@ fn tags_that_cross_are_reported() {
         let changed = format!("{before}{}", target.replacen(lost, "", 1));
         let (_, report) = merge(&html, input, &read(&changed).unwrap()).unwrap();
         let issues: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
-        assert_eq!(issues, [&IssueKind::MissingCode(1)]);
+        assert_eq!(issues, [&IssueKind::MissingCode("1".to_owned())]);
     }
 }
 

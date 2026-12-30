@@ -1,6 +1,6 @@
 """Writes a localization file, web page or Office document of about the given size.
 
-    make_input.py <file with the extension json, html, dita, docx, xlsx or pptx> <kilobytes> [seed]
+    make_input.py <file with the extension json, html, dita, xliff, docx, xlsx or pptx> <kilobytes> [seed]
 """
 
 import json
@@ -47,6 +47,15 @@ def section_of_topic(number):
         f'<section id="s{number}">\n  <title>{sentence()}</title>\n{paragraphs}'
         f'  <ul>\n{items}  </ul>\n  <note type="other" othertype="{" ".join(rng.choices(words, k=4))}">{sentence()}</note>\n</section>\n'
     )
+
+
+def unit_of_xliff(number):
+    """A unit as a translation tool writes it. Some already have a translation."""
+    text = sentence().replace("<b>", '<g id="1" ctype="bold">').replace("</b>", "</g>")
+    text = f'{text} <x id="2" equiv-text="{{0}}"/>, {rng.choice(words)} <ph id="3">&lt;br/&gt;</ph> &amp; {sentence().replace("<b>", "").replace("</b>", "")}'
+    target = f'\n        <target state="needs-review-translation">{text}</target>' if rng.random() < 0.3 else ""
+    note = f"\n        <note>{' '.join(rng.choices(words, k=4))}</note>" if rng.random() < 0.3 else ""
+    return f'      <trans-unit id="{number}" resname="text{number}">\n        <source>{text}</source>{target}{note}\n      </trans-unit>\n'
 
 
 def run(text, properties=""):
@@ -273,6 +282,17 @@ if sys.argv[1].endswith(".dita"):
         topic.append(section_of_topic(len(topic)))
         size += len(topic[-1].encode())
     open(sys.argv[1], "w", encoding="utf-8").write("".join(topic) + "</body>\n</topic>\n")
+    sys.exit()
+if sys.argv[1].endswith(".xliff"):
+    units, size = [], 0
+    while size < target:
+        units.append(unit_of_xliff(len(units) + 1))
+        size += len(units[-1].encode())
+    open(sys.argv[1], "w", encoding="utf-8").write(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">\n'
+        '  <file original="page.html" source-language="en" target-language="pl" datatype="html">\n    <body>\n'
+        f"{''.join(units)}    </body>\n  </file>\n</xliff>\n"
+    )
     sys.exit()
 if sys.argv[1].endswith(".html"):
     page, size = ['<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Page</title></head>\n<body>\n'], 0

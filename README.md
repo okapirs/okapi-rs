@@ -28,16 +28,16 @@ puts the translation back without touching anything else.
 
 > [!NOTE]
 > This is an experiment that asks how fast Okapi can be. It covers JSON, HTML, XML with DITA,
-> DOCX, XLSX and PPTX. It is not affiliated with the Okapi Framework.
+> XLIFF 1.2, DOCX, XLSX and PPTX. It is not affiliated with the Okapi Framework.
 
 ## Time saved
 
-Extracting and merging 1,000 files each of JSON, HTML, DITA, DOCX, XLSX and PPTX takes Okapi
-**6 minutes and 17 seconds** and okapi-rs **56 seconds**. That is about a seventh of the time.
+Extracting and merging 1,000 files each of JSON, HTML, DITA, XLIFF, DOCX, XLSX and PPTX takes Okapi
+**6 minutes and 34 seconds** and okapi-rs **one minute**. That is less than a sixth of the time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-  <img src="assets/speed-light.svg" width="800" alt="Seconds to process 1,000 files of 25 KB, Okapi and okapi-rs. JSON extract: 7.7 and 0.3. JSON merge: 17.4 and 2.5. HTML extract: 19.6 and 1.3. HTML merge: 31.4 and 3.6. DITA extract: 11.6 and 0.9. DITA merge: 22.0 and 3.5. DOCX extract: 38.8 and 3.4. DOCX merge: 70.5 and 14.3. XLSX extract: 28.9 and 3.2. XLSX merge: 65.2 and 12.2. PPTX extract: 22.4 and 2.8. PPTX merge: 41.8 and 7.9.">
+  <img src="assets/speed-light.svg" width="800" alt="Seconds to process 1,000 files of 25 KB, Okapi and okapi-rs. JSON extract: 7.7 and 0.3. JSON merge: 17.4 and 2.5. HTML extract: 19.6 and 1.3. HTML merge: 31.4 and 3.6. DITA extract: 11.6 and 0.9. DITA merge: 22.0 and 3.5. XLIFF extract: 5.4 and 0.6. XLIFF merge: 11.6 and 3.7. DOCX extract: 38.8 and 3.4. DOCX merge: 70.5 and 14.3. XLSX extract: 28.9 and 3.2. XLSX merge: 65.2 and 12.2. PPTX extract: 22.4 and 2.8. PPTX merge: 41.8 and 7.9.">
 </picture>
 
 | | Okapi | okapi-rs | Time saved | |
@@ -48,6 +48,8 @@ Extracting and merging 1,000 files each of JSON, HTML, DITA, DOCX, XLSX and PPTX
 | Merge 1,000 HTML files | 31.4 s | 3.6 s | 27.8 s | 9× |
 | Extract 1,000 DITA files | 11.6 s | 0.94 s | 10.7 s | 12× |
 | Merge 1,000 DITA files | 22.0 s | 3.5 s | 18.4 s | 6× |
+| Extract 1,000 XLIFF files | 5.4 s | 0.55 s | 4.9 s | 10× |
+| Merge 1,000 XLIFF files | 11.6 s | 3.7 s | 7.9 s | 3× |
 | Extract 1,000 DOCX files | 38.8 s | 3.4 s | 35.3 s | 11× |
 | Merge 1,000 DOCX files | 70.5 s | 14.3 s | 56.2 s | 5× |
 | Extract 1,000 XLSX files | 28.9 s | 3.2 s | 25.7 s | 9× |
@@ -61,7 +63,7 @@ disk, median of three runs or more on an Intel Core i7-4790 with Okapi 1.49.0-SN
 starts and warms up only once. okapi-rs extracts them in one process and starts a new one for each
 merge. For a single file, most of Okapi's time is the start of the JVM.
 
-All 6,000 XLIFF files were identical. The merged files are not, because okapi-rs keeps the formatting
+All 7,000 XLIFF files were identical. The merged files are not, because okapi-rs keeps the formatting
 of the original and Okapi does not. To repeat the measurements, run
 [`batch.py`](oracle/bench/batch.py), with 1 as the number of files for the single file.
 
@@ -102,7 +104,7 @@ Most of this comes from not copying. Okapi stores everything around the text in 
 objects; here a text unit only records which bytes of the input it came from, and text
 without escapes is a slice of the input.
 
-These are six formats on one machine, which says nothing about other filters. To repeat the
+These are seven formats on one machine, which says nothing about other filters. To repeat the
 measurements, see [`oracle/bench`](oracle/bench) and
 [`bench.rs`](crates/okapi-cli/examples/bench.rs).
 
@@ -127,12 +129,16 @@ okapi-rs merge letter.docx letter.docx.xlf
 | --- | --- |
 | `-sl`, `-tl` | Source and target language |
 | `-c <config>` | A filter configuration of Okapi (`.fprm`) |
-| `-f <format>` | `json`, `html`, `xhtml`, `xml`, `dita`, `docx`, `xlsx` or `pptx`, if the extension does not show it |
+| `-f <format>` | `json`, `html`, `xhtml`, `xml`, `dita`, `xliff`, `sdlxliff`, `docx`, `xlsx` or `pptx`, if the extension does not show it |
 | `-ie <encoding>` | For documents that do not name their encoding, UTF-8 by default |
 | `-o <output>` | Another output file |
 
 XML files (`.xml`, `.dita` and `.ditamap`) go through Okapi's XML stream filter, `okf_xmlstream`.
 For `.xml`, Tikal chooses another one, `okf_xml` with ITS rules, unless it gets `-fc okf_xmlstream`.
+
+XLIFF 1.2 can be the document too (`.xliff`, `.xlf`, `.sdlxliff`, `.mxliff` and `.mqxliff`), with the
+targets, segments, notes and matches that are already in it. A merge changes targets only and leaves the
+rest of the file as it is.
 
 ## How it works
 
@@ -147,7 +153,7 @@ For `.xml`, Tikal chooses another one, `okf_xml` with ITS rules, unless it gets 
 | [`okapi-json`](crates/okapi-json) | Okapi's JSON filter (`okf_json`) with all its options, and HTML or XML as its subfilter |
 | [`okapi-html`](crates/okapi-html) | Okapi's HTML filter (`okf_html`) and XML stream filter (`okf_xmlstream`, also for DITA) with their YAML configurations. XML can have HTML or XML in its CDATA sections, texts and attributes |
 | [`okapi-openxml`](crates/okapi-openxml) | Okapi's Office filter (`okf_openxml`), for DOCX, XLSX and PPTX with nearly all options; reads and rewrites the ZIP package |
-| [`okapi-xliff`](crates/okapi-xliff) | Writes XLIFF 1.2 the way Okapi does, and reads it back |
+| [`okapi-xliff`](crates/okapi-xliff) | Writes XLIFF 1.2 the way Okapi does, and reads it back. Also Okapi's XLIFF filter (`okf_xliff`), for documents that are XLIFF themselves, such as those of Trados Studio |
 | [`okapi-cli`](crates/okapi-cli) | The `okapi-rs` command |
 
 ## As a library
@@ -180,7 +186,7 @@ tu2: An okapi is not a zebra.
 for byte and the merged strings one by one. It covers the files in Okapi's test suite and
 random ones, valid and broken, from `oracle/generate.py` (seven configurations),
 `oracle/generate_html.py` (ten), `oracle/generate_embedded.py` with one inside the other,
-`oracle/generate_xml.py` (two dozen),
+`oracle/generate_xml.py` (two dozen), `oracle/generate_xliff.py` (four),
 `oracle/generate_docx.py` (eight), `oracle/generate_xlsx.py` (eight) and
 `oracle/generate_pptx.py` (four). `cargo test` needs no Java: it checks against files Tikal
 wrote, and includes cases from Okapi's own filter tests.
@@ -196,6 +202,16 @@ except where Okapi loses text that is inside another text, tears an element apar
 whitespace that `xml:space` asks to keep. All 113 are still well-formed from okapi-rs and say what
 the translation does, in every configuration that Okapi can finish. Of 90 random files, valid and broken, every merged one says what the translation does from
 okapi-rs, and 40 from Okapi.
+
+Of the 2,293 different XLIFF files there that both programs can read, 2,286 give the same XLIFF with the
+default options. Four have
+metadata of the Internationalization Tag Set, which okapi-rs leaves out. Two are not in the encoding
+that Tikal is told, and in one, Okapi shows empty segments where a unit has no translation yet.
+Merged with the same translation, 2,239 say the same from both. In most of the others, Okapi adds segments to
+units that have none. okapi-rs changes nothing but targets, and all files but one, whose terms have such metadata, say what
+the translation does. Of 500 random files, valid and broken, both reject the same 274, and 224 of the others give the same
+XLIFF with the default options. In the last two, Okapi loses the end of a marked term. Merged, all
+224 are right from okapi-rs, and 139 are no well-formed XML from Okapi.
 
 Of the 592 different DOCX files there that Tikal can read, 590 give the same XLIFF in every
 configuration. The other two have private use characters in their text that Okapi needs for itself
@@ -235,7 +251,8 @@ names of worksheets are translated, formulas, charts and links follow them too.
 
 The differences are deliberate, and nearly all are places where Okapi loses data or fails.
 They are listed in the documentation of [`okapi-json`](crates/okapi-json/src/lib.rs),
-[`okapi-html`](crates/okapi-html/src/lib.rs) and
+[`okapi-html`](crates/okapi-html/src/lib.rs),
+[`okapi-xliff`](crates/okapi-xliff/src/filter/mod.rs) and
 [`okapi-openxml`](crates/okapi-openxml/src/lib.rs).
 
 ## License

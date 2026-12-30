@@ -1,0 +1,3 @@
+#v1
+ignoreInputSegmentation.b=true
+preserveSpaceByDefault.b=true

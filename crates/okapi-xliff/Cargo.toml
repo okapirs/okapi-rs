@@ -1,6 +1,6 @@
 [package]
 name = "okapi-xliff"
-description = "XLIFF 1.2 writer and reader, compatible with Okapi's"
+description = "XLIFF 1.2 writer and reader, and a filter for XLIFF documents, compatible with Okapi's"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

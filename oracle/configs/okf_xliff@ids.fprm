@@ -1,0 +1,5 @@
+#v1
+fallbackToID.b=true
+forceUniqueIds.b=true
+alwaysUseSegSource.b=true
+useMqSegmentGuidAsId.b=true
