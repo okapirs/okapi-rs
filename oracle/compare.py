@@ -13,7 +13,9 @@ from pathlib import Path
 from xml.parsers import expat
 
 port, classpath, okapi, corpus, format, configs, work = sys.argv[1:]
-okapi, corpus, configs, work = Path(okapi), Path(corpus), Path(configs), Path(work) / format
+# The programs run in other directories.
+okapi, corpus, configs, work = (Path(path).resolve() for path in (okapi, corpus, configs, work))
+work /= format
 
 XML_TESTS = okapi / "okapi/filters/xmlstream/src/test/resources"
 
@@ -202,15 +204,24 @@ def is_well_formed(path):
     return True
 
 
+def add_markup(xliff):
+    """Adds characters that have to be escaped to every target with a text, but not the end
+    of a CDATA section, which would make two texts of one."""
+
+    def add(target):
+        start, text, end = target.groups()
+        return target[0] if not words(target[0], "target") else f"{start}{text} &lt;b&gt; &amp;lt; &amp; '{end}"
+
+    return re.sub(r"(<target[^>]*>)(.+?)(</target>)", add, xliff, flags=re.S)
+
+
 def words(xliff, element):
-    """The texts of all units in any order, without codes, marks, escapes and whitespace."""
+    """The texts of all units in any order, without codes, marks and whitespace."""
     result = []
     for text in re.findall(rf"<{element}\b[^>]*>(.*?)</{element}>", xliff, flags=re.S):
         text = re.sub(r"<(bpt|ept|ph|it)\b.*?</\1>", "", text, flags=re.S)
-        # Those of XLIFF, of XML, and of a document inside it.
-        for _ in range(4):
-            text = html.unescape(text)
-        result.append("".join(re.sub(r"\[#\$\w+\]", "", text).split()))
+        text = re.sub(r"\[#\$\w+\]", "", html.unescape(text))
+        result.append("".join(text.split()))
     return sorted(filter(None, result))
 
 
@@ -369,8 +380,8 @@ class Comparison:
                 who = "both" if not any(exist) else "the port" if exist[0] else "Okapi"
                 self.count(f"where the merge by {who} fails")
                 self.lines.append(f"  the merge by {who} fails for {source} ({name}) {result.stderr[-200:]}")
-            elif expected is None and actual is not None:
-                self.count("merged unreadably by Okapi")
+            elif expected is None:
+                self.count("merged unreadably by " + ("both" if actual is None else "Okapi"))
             elif expected == actual:
                 self.count("equal after merging")
             else:
@@ -378,16 +389,20 @@ class Comparison:
                 self.lines.append(f"  merged strings differ for {source} ({name})")
 
     def check_xml(self, name, source):
-        """Whether the merged file of the port says what the translation does. Read without
-        rules, as in the comparison with Okapi, some differences are not seen."""
-        merged = self.ours / merged_name(name)
-        if is_well_formed(self.ours / name) and not is_well_formed(merged):
+        """Whether a merged file of the port says exactly what the translation does. Read
+        without rules, as in the comparison with Okapi, some differences are not seen."""
+        merged = self.ours / f"{name}.marked.{format}"
+        translated = add_markup(read(self.ours / f"{name}.xlf"))
+        write(merged.with_suffix(".xlf"), translated)
+        arguments = [name, merged.with_suffix(".xlf").name, *self.option, "-o", merged.name]
+        rust("merge", *arguments, cwd=self.ours)
+        if is_well_formed(self.ours / name) and not (merged.exists() and is_well_formed(merged)):
             self.count("no longer well-formed")
             self.lines.append(f"  the merge breaks {source} ({name})")
         output = merged.with_suffix(".again")
         rust("extract", merged.name, "-sl", "en", *self.option, "-o", output.name, cwd=self.ours)
         found = words(read(output), "source") if output.exists() else []
-        if found == words(read(self.ours / f"{name}.xlf"), "target"):
+        if found == words(translated, "target"):
             self.count("translated by the port")
         else:
             self.lines.append(f"  the merged {source} ({name}) says something else")

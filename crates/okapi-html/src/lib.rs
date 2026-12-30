@@ -7,7 +7,7 @@
 //!   drops the spaces around paragraphs, quotes attributes and adds a `<meta>` tag;
 //! - text with something untranslatable in the middle keeps its place. What is inside a
 //!   translated text without being part of it, neither as text nor as a code, goes after
-//!   it: a block if the configuration has `assumeWellformed`, a CDATA section if it does
+//!   it, or before the next code: a block if the configuration has `assumeWellformed`, a CDATA section if it does
 //!   not have `inlineCdata`, and a declaration such as `<!ENTITY>`;
 //! - characters that XML cannot carry become inline codes;
 //! - a numeric reference without a semicolon counts at the end of the document too;

@@ -531,7 +531,7 @@ pub fn is_whitespace(c: char) -> bool {
     matches!(c, ' ' | '\n' | '\r' | '\t' | '\u{c}' | '\u{200b}')
 }
 
-fn is_name_start(c: char) -> bool {
+pub fn is_name_start(c: char) -> bool {
     c.is_ascii_alphabetic() || matches!(c, '_' | ':') || (!c.is_ascii() && is_letter(c))
 }
 

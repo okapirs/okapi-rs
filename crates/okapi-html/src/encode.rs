@@ -7,7 +7,7 @@ use okapi_core::{CodeKind, Output, Part, Place, TextFragment, TextUnit};
 
 use crate::config::{Config, Dialect, QuoteMode};
 use crate::entities;
-use crate::parser::{Parser, TagKind, Token, is_name};
+use crate::parser::{Parser, TagKind, Token, is_name, is_name_start};
 
 pub fn encode(
     config: &Config,
@@ -28,7 +28,7 @@ pub fn encode(
     let mut encoder = Encoder {
         config,
         input,
-        source: &input[unit.span.clone()],
+        unit,
         references: None,
         delimiter,
         line_break: None,
@@ -79,9 +79,8 @@ pub fn escaper(document: &str) -> impl FnMut(usize, char) -> String {
 struct Encoder<'e> {
     config: &'e Config,
     input: &'e str,
-    /// The text of the unit in the document.
-    source: &'e str,
-    /// Those in `source`, once a text needs them.
+    unit: &'e TextUnit<'e>,
+    /// Those in the text of the unit, once a translation needs them.
     references: Option<References<'e>>,
     /// The quote around the text.
     delimiter: Option<u8>,
@@ -138,8 +137,8 @@ impl Encoder<'_> {
         if config.keep_ampersands || config.dialect != Dialect::Xml {
             return config.keep_ampersands || preserve;
         }
-        let source = self.source;
-        let references = || References::of(source);
+        let (input, unit) = (self.input, self.unit);
+        let references = || References::in_text(input, unit);
         reference(text).is_some_and(|name| {
             let references = self.references.get_or_insert_with(references);
             references.is_defined(name) || (preserve && references.is_valid(name))
@@ -165,29 +164,62 @@ impl Encoder<'_> {
 /// The name in the reference that `text` begins with.
 pub fn reference(text: &str) -> Option<&str> {
     let text = text.strip_prefix('&')?;
-    let is_name = |c| is_name(c) || c == '#';
-    let (name, rest) = text.split_at(text.find(|c| !is_name(c))?);
-    (!name.is_empty() && rest.starts_with(';')).then_some(name)
+    let start = usize::from(text.starts_with('#'));
+    if start == 0 && !text.starts_with(is_name_start) {
+        return None;
+    }
+    let end = start + text[start..].find(|c| !is_name(c))?;
+    text[end..].starts_with(';').then_some(&text[..end])
 }
 
 /// The references in a part of an XML document. A translation can have them as well.
+#[derive(Default)]
 pub struct References<'a>(HashSet<&'a str>);
 
 impl<'a> References<'a> {
-    pub fn of(source: &'a str) -> Self {
+    /// Adds those in a part of the document that has some, unlike a comment.
+    pub fn add(&mut self, source: &'a str) {
         let found = memchr::memchr_iter(b'&', source.as_bytes());
-        Self(found.filter_map(|at| reference(&source[at..])).collect())
+        self.0
+            .extend(found.filter_map(|at| reference(&source[at..])));
+    }
+
+    /// Those between the codes of a unit.
+    fn in_text(input: &'a str, unit: &TextUnit<'_>) -> Self {
+        let mut references = Self::default();
+        let codes = unit.source.codes.iter();
+        let codes = codes.filter_map(|code| Some((code.span.clone()?, Some(code))));
+        let foreign = unit.foreign.iter().map(|span| (span.clone(), None));
+        let mut others: Vec<_> = codes.chain(foreign).collect();
+        others.sort_by_key(|(span, _)| span.start);
+        let mut start = unit.span.start;
+        let mut in_section = false;
+        for (span, code) in others {
+            if start < span.start && !in_section {
+                references.add(&input[start..span.start]);
+            }
+            start = start.max(span.end);
+            if let Some(code) = code
+                && code.code_type == "cdata"
+            {
+                in_section = code.kind == CodeKind::Open;
+            }
+        }
+        if start < unit.span.end && !in_section {
+            references.add(&input[start..unit.span.end]);
+        }
+        references
     }
 
     /// Whether it is an entity that the document defines itself. Such a reference is text
     /// for the translator, but has to stay a reference.
     pub fn is_defined(&self, name: &str) -> bool {
-        !is_predefined(name) && entities::character(name).is_none() && self.0.contains(name)
+        !name.starts_with('#') && entities::character(name).is_none() && self.0.contains(name)
     }
 
     /// Whether the document can have it without a definition that nobody has seen.
     pub fn is_valid(&self, name: &str) -> bool {
-        is_predefined(name) || self.0.contains(name)
+        is_predefined(name) || (!name.starts_with('#') && self.0.contains(name))
     }
 }
 

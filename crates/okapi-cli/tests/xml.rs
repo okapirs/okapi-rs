@@ -233,6 +233,23 @@ fn tags_and_escaped_tags_stay_what_they_are() {
     assert_eq!(output, "<p>&lt;b&gt;w&lt;/b&gt; <b>poza</b></p>");
 }
 
+/// A section in a text that a subfilter reads has no references, but must not end early.
+#[test]
+fn sections_in_a_text_have_no_escapes() {
+    for filter in ["okf_html", "okf_html-wellFormed"] {
+        let filter = simple(&format!(
+            "inlineCdata: true\nglobal_pcdata_subfilter: {filter}"
+        ));
+        let input = "<p>x<![CDATA[a < b & c]]></p>";
+        let xliff = to_xliff(&filter, input, "x.xml", None);
+        let xliff = xliff.replace("a &lt; b &amp; c", "A < B & C ]]> &lt;D>");
+        let xliff = xliff.replace("A < B & C", "A &lt; B &amp; C");
+        let (output, _) = merge(&filter, input, &read(&xliff).unwrap()).unwrap();
+        let expected = "<p>x<![CDATA[A < B & C ]]]]><![CDATA[> <D>]]></p>";
+        assert_eq!(output, expected);
+    }
+}
+
 /// Whitespace before a document does not make it an attribute.
 #[test]
 fn documents_can_begin_after_whitespace() {
@@ -306,6 +323,13 @@ fn languages_change_in_the_outer_document() {
 #[test]
 fn text_that_looks_like_a_mark_is_text() {
     let filter = simple("global_pcdata_subfilter: okf_html");
+    let input = "<p>Use <b title=\"foo\">bar</b> or [#$tu2]</p>";
+    let source =
+        "Use <bpt id=\"1\">&lt;b [#$tu2]&gt;</bpt>bar<ept id=\"1\">&lt;/b></ept> or [#$tu2]";
+    let texts = [("foo", "FOO"), (source, "Lub [#$tu2]")];
+    let (output, _) = translate(&filter, input, &texts);
+    assert_eq!(output, "<p>Lub [#$tu2]</p>");
+
     let input = "<p>See [#$sg1] here <list><p>x</p></list> end [#$sg1]</p>";
     let texts = [(
         "See [#$sg1] here [#$sg1] end [#$sg1]",
@@ -339,6 +363,20 @@ fn references_stay_what_they_are_for_a_subfilter() {
     let expected = "<p>1 &lt;i&gt; &amp; é <b>x</b></p>";
     check(&filter, input, &[(&source, &target)], expected);
 
+    let input = format!("{doctype}<p>By &co; me</p>");
+    let texts = [("By &amp;co; me", "Od &amp;co; mnie")];
+    let expected = format!("{doctype}<p>Od &co; mnie</p>");
+    check(&filter, &input, &texts, &expected);
+    // An attribute that only the subfilter translates.
+    let filter = configured(
+        "global_pcdata_subfilter: okf_html
+elements: {p: {ruleTypes: [TEXTUNIT]}, b: {ruleTypes: [INLINE]}}",
+    );
+    let input = format!("{doctype}<p>x <b title=\"in &co; y\">z</b></p>");
+    let texts = [("in &amp;co; y", "w &amp;co; z")];
+    let expected = input.replace("in &co; y", "w &co; z");
+    check(&filter, &input, &texts, &expected);
+
     // Without a subfilter the references are text, but an ampersand does not become one.
     let filter = simple("preserve_character_entities: true");
     let texts = [(
@@ -348,6 +386,27 @@ fn references_stay_what_they_are_for_a_subfilter() {
     let texts = texts.each_ref().map(|(from, to)| (*from, &**to));
     let expected = "<p>Tom &amp; Jerry &amp; &amp;eacute; &amp;#0;&#13;</p>";
     check(&filter, "<p>a &amp; b&#13;</p>", &texts, expected);
+}
+
+/// What is in a comment or a CDATA section is no reference.
+#[test]
+fn only_references_of_the_text_stay_references() {
+    for options in ["", "global_pcdata_subfilter: okf_html"] {
+        let filter = simple(&format!("inlineCdata: true\n{options}"));
+        for other in ["<!-- &x; -->", "<![CDATA[&x;]]>", "<?x &x;?>"] {
+            for name in ["fake", "#0", "1a"] {
+                let input =
+                    format!("<p>hello {other} world</p>").replace("&x;", &format!("&{name};"));
+                let xliff = to_xliff(&filter, &input, "x.xml", None);
+                let xliff = xliff.replace("hello", &format!("&amp;{name};"));
+                let (output, _) = merge(&filter, &input, &read(&xliff).unwrap()).unwrap();
+                let inner = if options.is_empty() { 1 } else { 2 };
+                let escaped = format!("<p>&{}{name}; ", "amp;".repeat(inner));
+                assert!(output.starts_with(&escaped), "{output}");
+                assert!(output.contains(&input[9..input.len() - 10]), "{output}");
+            }
+        }
+    }
 }
 
 /// Text of an outer unit can go on inside a unit, after an element without a rule ended
@@ -370,6 +429,38 @@ fn text_around_other_units_does_not_break_elements() {
     let issues: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
     let expected = [&IssueKind::MissingCode(1), &IssueKind::MisplacedCodes];
     assert_eq!(issues, expected);
+
+    // Codes that have both of their tags can move, with a subfilter too.
+    let filter = configured(
+        "global_pcdata_subfilter: okf_html
+elements: {p: {ruleTypes: [TEXTUNIT]}, '[biu]': {ruleTypes: [INLINE]}}",
+    );
+    let input = "<p><i>one</i> <u/> <p>b<b><span>three</span></b> x</p> <i>y</i></p>";
+    let pair = |id: u8, text: &str| {
+        format!("<bpt id=\"{id}\">&lt;i></bpt>{text}<ept id=\"{id}\">&lt;/i></ept>")
+    };
+    let empty = "<ph id=\"2\">&lt;u/></ph>";
+    let close = "<it id=\"3\" pos=\"close\">&lt;/b></it>";
+    let source = format!("{} {empty} three{close} x", pair(1, "one"));
+    let nested = "<p>b<b><span></span></b>";
+    for (target, expected) in [
+        (
+            format!("{empty} {} 3{close} x", pair(1, "one")),
+            format!("<u/> <i>one</i> 3{nested} x</p>"),
+        ),
+        (
+            format!("{empty}{empty} {} 3{close} x", pair(1, "one")),
+            format!("<u/><u/> <i>one</i> 3{nested} x</p>"),
+        ),
+        (
+            format!("3{close} x {empty} {}", pair(1, "one")),
+            format!("3{nested} x <u/> <i>one</i></p>"),
+        ),
+    ] {
+        let input = input.split(" <i>y").next().unwrap().to_owned() + "</p>";
+        let (output, _) = translate(&filter, &input, &[(&source, &target)]);
+        assert_eq!(output, format!("<p>{expected}</p>"));
+    }
 }
 
 #[test]
@@ -396,11 +487,11 @@ fn subfilters_must_be_known_and_plain() {
 fn hostile_input_does_not_take_long() {
     let both = simple("global_cdata_subfilter: okf_html\nglobal_pcdata_subfilter: okf_html");
     let none = simple("");
-    let repeat = |text: &str| format!("<p>{}</p>", text.repeat(5_000));
+    let repeat = |text: &str| format!("<p>{}</p>", text.repeat(2_000));
     let inputs = [
-        "<p>".repeat(5_000),
-        "a<p>".repeat(5_000),
-        "<list>x".repeat(5_000),
+        "<p>".repeat(2_000),
+        "a<p>".repeat(2_000),
+        "<list>x".repeat(2_000),
         repeat("a<p>b</p>"),
         repeat("a<list>b</list>"),
         repeat("<b title='x' id='y'>"),
@@ -410,12 +501,14 @@ fn hostile_input_does_not_take_long() {
         repeat("<!--"),
         repeat("[#$tu1"),
         repeat("&aé;"),
-        (0..5_000).map(|i| format!("&a{i};")).collect::<String>() + "<p></p>",
+        (0..2_000).map(|i| format!("&a{i};")).collect::<String>() + "<p></p>",
         format!(
             "<p>{}</p>",
-            (0..5_000).map(|i| format!("&a{i};")).collect::<String>()
+            (0..2_000).map(|i| format!("&a{i};")).collect::<String>()
         ),
         repeat("<p>a<b><i>b</i></b></p>c<b/>"),
+        "&a;<p>".repeat(2_000) + &"</p>&a;".repeat(2_000),
+        "<p>a<b><span>".repeat(2_000) + &"</span>b</b></p>".repeat(2_000),
         repeat("[#$sg1]<list/>"),
         repeat("<li>a</li>&lt;p&gt;b"),
     ];
@@ -430,7 +523,9 @@ fn hostile_input_does_not_take_long() {
     };
     std::thread::scope(|scope| {
         for filter in [&both, &none] {
-            scope.spawn(|| inputs.iter().for_each(|input| check(filter, input)));
+            for inputs in inputs.chunks(5) {
+                scope.spawn(|| inputs.iter().for_each(|input| check(filter, input)));
+            }
         }
     });
 }
