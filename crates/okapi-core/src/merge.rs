@@ -45,9 +45,11 @@ pub enum IssueKind {
     UnknownCode(u32),
     /// The translation repeats an inline code.
     RepeatedCode(u32),
-    /// The document does not allow the inline codes where the translation has them. They
-    /// are written where the source has them, after or before the whole text. An example is
-    /// the end of an element that began in a unit inside this one.
+    /// The document does not allow the inline codes where the translation has them. If other
+    /// units are between them, or in Office documents, they are written where the source has
+    /// them, after or before the whole text. Otherwise they are written as they are. An
+    /// example is the end of an element that began in another unit, before the end of one
+    /// that is inside it.
     MisplacedCodes,
     /// The document cannot hold some characters of the translation, such as control
     /// characters. They are left out.
@@ -256,6 +258,7 @@ impl Layer<'_, '_> {
             codes.map(|code| code.span.clone()).collect::<Vec<_>>()
         };
         let mut foreign = &*unit.foreign;
+        let mut is_misplaced = are_tangled(source, &target);
         if !foreign.is_empty() && places(source) != places(&target) {
             // As long as each tag has its partner in the text, the foreign parts have theirs
             // as well, and can be after it. Otherwise all have to stay in order.
@@ -271,11 +274,14 @@ impl Layer<'_, '_> {
                         ..code
                     })
                     .collect();
-                issues.push(MergeIssue {
-                    unit: unit.id.clone(),
-                    kind: IssueKind::MisplacedCodes,
-                });
+                is_misplaced = true;
             }
+        }
+        if is_misplaced {
+            issues.push(MergeIssue {
+                unit: unit.id.clone(),
+                kind: IssueKind::MisplacedCodes,
+            });
         }
         let Self {
             filter,
@@ -740,6 +746,51 @@ impl Edits {
 fn same_content(a: &TextFragment<'_>, b: &TextFragment<'_>) -> bool {
     let place = |code: &Code<'_>| (code.offset, code.id, code.kind);
     a.text == b.text && a.codes.iter().map(place).eq(b.codes.iter().map(place))
+}
+
+/// Whether the tags of the elements in a translation cross, unlike in the source.
+fn are_tangled(source: &TextFragment<'_>, target: &TextFragment<'_>) -> bool {
+    let (source, target) = (Nesting::of(source), Nesting::of(target));
+    // Codes that are lost are reported as such.
+    let kept: HashSet<_> = target.halves.iter().map(|(half, _)| half).collect();
+    let halves = source.halves.iter().filter(|(half, _)| kept.contains(half));
+    (target.crosses && !source.crosses) || !halves.eq(&target.halves)
+}
+
+/// How the elements of a text contain each other.
+#[derive(Default)]
+struct Nesting {
+    /// Whether an element ends outside the one it begins in.
+    crosses: bool,
+    /// The codes with only one tag of an element, and how many others they are in.
+    halves: Vec<((u32, CodeKind), usize)>,
+}
+
+impl Nesting {
+    fn of(text: &TextFragment<'_>) -> Self {
+        let mut nesting = Self::default();
+        let mut open = Vec::new();
+        let mut seen = HashSet::new();
+        for code in &text.codes {
+            match code.kind {
+                CodeKind::Placeholder => {}
+                CodeKind::Open if code.paired => open.push(code.id),
+                CodeKind::Close if code.paired => {
+                    if open.last() == Some(&code.id) {
+                        open.pop();
+                    } else {
+                        nesting.crosses = true;
+                    }
+                }
+                kind => {
+                    if seen.insert((code.id, kind)) {
+                        nesting.halves.push(((code.id, kind), open.len()));
+                    }
+                }
+            }
+        }
+        nesting
+    }
 }
 
 /// Takes the content of each code from the original, since tools may alter it. Says

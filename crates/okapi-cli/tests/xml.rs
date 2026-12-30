@@ -463,6 +463,51 @@ elements: {p: {ruleTypes: [TEXTUNIT]}, '[biu]': {ruleTypes: [INLINE]}}",
     }
 }
 
+/// Elements can begin and end in different units. Their tags have to stay in order.
+#[test]
+fn tags_that_cross_are_reported() {
+    let config = "elements: {p: {ruleTypes: [TEXTUNIT]}, '[bi]': {ruleTypes: [INLINE]}}";
+    let input = "<r><i>one <b><span>x</span> y</b> z</i></r>";
+    let close = |id: u8, tag: &str| format!("<it id=\"{id}\" pos=\"close\">&lt;/{tag}></it>");
+    let (b, i) = (close(1, "b"), close(2, "i"));
+    let source = format!(" y{b} z{i}");
+    for config in [
+        config.to_owned(),
+        format!("{config}\nglobal_pcdata_subfilter: okf_html"),
+    ] {
+        let filter = configured(&config);
+        let xliff = to_xliff(&filter, input, "x.xml", None);
+        assert!(xliff.contains(&source), "{xliff}");
+        for (target, is_misplaced) in [
+            (format!(" Z{b} y{i}"), false),
+            (format!(" y{i} z{b}"), true),
+        ] {
+            let (_, report) = translate(&filter, input, &[(&source, &target)]);
+            let issues: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
+            let expected: &[_] = if is_misplaced {
+                &[&IssueKind::MisplacedCodes]
+            } else {
+                &[]
+            };
+            assert_eq!(issues, expected, "{target}");
+        }
+    }
+
+    let filter = configured(config);
+    let pair = |id: u8, tag: &str, text: &str| {
+        format!("<bpt id=\"{id}\">&lt;{tag}></bpt>{text}<ept id=\"{id}\">&lt;/{tag}></ept>")
+    };
+    let input = "<p><b>x</b> <i>y</i></p>";
+    let source = format!("{} {}", pair(1, "b", "x"), pair(2, "i", "y"));
+    let nested = pair(2, "i", &pair(1, "b", "x"));
+    let crossed =
+        nested.replacen("<ept id=\"1\">&lt;/b></ept>", "", 1) + "<ept id=\"1\">&lt;/b></ept>";
+    for (target, count) in [(nested, 0), (crossed, 1)] {
+        let (_, report) = translate(&filter, input, &[(&source, &target)]);
+        assert_eq!(report.issues.len(), count, "{target}");
+    }
+}
+
 #[test]
 fn languages_change_in_the_inner_document() {
     let filter = simple("global_cdata_subfilter: okf_html");
@@ -509,6 +554,7 @@ fn hostile_input_does_not_take_long() {
         repeat("<p>a<b><i>b</i></b></p>c<b/>"),
         "&a;<p>".repeat(2_000) + &"</p>&a;".repeat(2_000),
         "<p>a<b><span>".repeat(2_000) + &"</span>b</b></p>".repeat(2_000),
+        "&a;<b><p>&amp;".repeat(2_000) + &"&amp;</p></b>".repeat(2_000),
         repeat("[#$sg1]<list/>"),
         repeat("<li>a</li>&lt;p&gt;b"),
     ];

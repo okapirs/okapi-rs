@@ -39,9 +39,18 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 ///   as Okapi can give two units one identifier.
 ///
 /// If the document is well-formed, it still is after a merge, unless a translation loses or
-/// moves a code with only one of the tags of an element. That can be a match of the code
-/// finder, or a part of an inline element that is not to be translated and has CDATA
-/// sections.
+/// moves a code with only one of the tags of an element. That can be
+///
+/// - a tag of an inline element that begins in one unit and ends in another. The merge
+///   reports [`MisplacedCodes`](okapi_core::IssueKind::MisplacedCodes) if it moves;
+/// - a match of the code finder, or a part of an inline element that is not to be translated.
+///   Such an element can become several codes, as when it has CDATA sections or attributes
+///   that are translated. They look like any others, so the merge does not report that they
+///   were moved.
+///
+/// A subfilter sees no difference between a reference `&name;` to an entity of the document
+/// and the text `&amp;name;`. If the source of a text has the reference, a merge writes both
+/// as references.
 ///
 /// Another filter can read CDATA sections, or texts and attributes, see
 /// [`XmlStreamFilter::with_subfilters`].
