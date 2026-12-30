@@ -1112,6 +1112,16 @@ const ANY_TAGS: &str = "attributes: {'title|alt|a[1-4]': {ruleTypes: [ATTRIBUTE_
 elements: {p: {ruleTypes: [TEXTUNIT]}, '[bci]|image|a·b': {ruleTypes: [INLINE]}}
 global_pcdata_subfilter: okf_html";
 
+/// The mark of a group has tags of its own, which the text around it does not get.
+#[test]
+fn groups_next_to_unread_tags_do_not_matter() {
+    let filter = configured(&ANY_TAGS.replace("p: {", "list: {ruleTypes: [GROUP]}, p: {"));
+    let input = "<r><p>one <a·b>two</a·b><list>k</list></p></r>";
+    let (output, report) = change(&filter, input, |xliff| with_words(xliff, &[("two", "TWO")]));
+    assert_eq!(report.issues, []);
+    assert_eq!(output, input.replace("two", "TWO"));
+}
+
 /// A subfilter writes references in tags in another way, also in such that XML has a reason for.
 #[test]
 fn references_in_tags_do_not_matter() {
