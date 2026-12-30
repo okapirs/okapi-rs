@@ -402,7 +402,7 @@ class Comparison:
         output = merged.with_suffix(".again")
         rust("extract", merged.name, "-sl", "en", *self.option, "-o", output.name, cwd=self.ours)
         found = words(read(output), "source") if output.exists() else []
-        if found == words(translated, "target"):
+        if output.exists() and found == words(translated, "target"):
             self.count("translated by the port")
         else:
             self.lines.append(f"  the merged {source} ({name}) says something else")

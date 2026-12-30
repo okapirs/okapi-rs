@@ -8,12 +8,12 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use okapi_core::{
-    Code, CodeFinder, CodeKind, Event, Filter, FilterError, Foreign, Group, Place, Property,
-    PropertyKind, ResourceId, Section, SectionParent, Site, Subdocument, TextUnit,
+    Code, CodeFinder, CodeKind, CodeOrder, Event, Filter, FilterError, Foreign, Group, Place,
+    Property, PropertyKind, ResourceId, Section, SectionParent, Site, Subdocument, TextUnit,
     extract_subdocument,
 };
 
-use crate::text::Draft;
+use crate::text::{Draft, PROTECTED_TYPE, Tags};
 
 pub struct Builder<'f, 'a> {
     input: &'a str,
@@ -37,6 +37,8 @@ pub struct Builder<'f, 'a> {
     part_is_named: bool,
     /// The end of the tag or text that is being processed.
     pub position: usize,
+    /// Kept only if no element can lack a tag.
+    pub tags: Option<Tags<'a>>,
     /// Drafts to use again.
     spare: Vec<Draft<'a>>,
 }
@@ -116,6 +118,7 @@ impl<'f, 'a> Builder<'f, 'a> {
             in_part: false,
             part_is_named: false,
             position: 0,
+            tags: None,
             spare: Vec::new(),
         }
     }
@@ -229,10 +232,20 @@ impl<'f, 'a> Builder<'f, 'a> {
         let Some(Open::Unit(mut unit)) = self.open.pop() else {
             return;
         };
+        let tags = self.tags.as_ref();
+        let ties = tags.map(|tags| unit.draft.ties(tags));
         let text = unit
             .draft
             .finish(self.input, unit.preserve_whitespace, self.code_finder);
         self.spare.push(unit.draft);
+        let codes = &text.source.codes;
+        let is_alone = |code: &Code<'_>| code.kind != CodeKind::Placeholder && !code.paired;
+        let code_order = match ties {
+            Some(ties) if ties.bind(codes) => CodeOrder::Fixed,
+            Some(_) => CodeOrder::Nested,
+            None if !text.foreign.is_empty() && codes.iter().any(is_alone) => CodeOrder::Fixed,
+            None => CodeOrder::Free,
+        };
         (self.sink)(Event::TextUnit(TextUnit {
             id: ResourceId::text_unit(unit.number).within(self.section),
             name: unit.name,
@@ -241,6 +254,7 @@ impl<'f, 'a> Builder<'f, 'a> {
             target: None,
             span: text.span.unwrap_or(unit.start..unit.start),
             foreign: text.foreign,
+            code_order,
             place: unit.place,
             preserve_whitespace: unit.preserve_whitespace,
             meta: None,
@@ -261,6 +275,10 @@ impl<'f, 'a> Builder<'f, 'a> {
             target: None,
             span: attribute.value,
             foreign: Vec::new(),
+            code_order: match self.tags {
+                Some(_) => CodeOrder::Nested,
+                None => CodeOrder::Free,
+            },
             place: match attribute.quoted {
                 true => Place::Quoted,
                 false => Place::Unquoted,
@@ -350,7 +368,7 @@ impl<'f, 'a> Builder<'f, 'a> {
         if let Some(Protected { data, span }) = self.protected.take() {
             self.code(
                 CodeKind::Placeholder,
-                Cow::Borrowed("inline excluded"),
+                Cow::Borrowed(PROTECTED_TYPE),
                 data,
                 span,
             );
@@ -420,6 +438,9 @@ impl<'f, 'a> Builder<'f, 'a> {
             return None;
         };
         let name = unit.name.take().filter(|_| unit.has_skeleton());
+        let tags = self.tags.as_ref();
+        let ties = tags.map(|tags| unit.draft.ties(tags));
+        let is_tied = ties.is_some_and(|ties| ties.to_foreign || ties.has_half);
         let text = UnitText {
             parent: SectionParent::TextUnit(unit.number),
             name: name.or(unit.unit_type.take()),
@@ -428,6 +449,7 @@ impl<'f, 'a> Builder<'f, 'a> {
                     place: unit.place,
                     span,
                     foreign,
+                    is_tied,
                 },
                 None => Site::new(unit.place, unit.start..unit.start),
             },

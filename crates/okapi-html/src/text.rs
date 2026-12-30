@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use okapi_core::{Code, CodeFinder, CodeKind, FOUND_CODE_TYPE, Foreign, TextFragment};
 
+use crate::encode::is_section_limit;
 use crate::parser::is_whitespace;
 use crate::reference;
 
@@ -18,9 +19,102 @@ pub struct Draft<'a> {
     marked: Vec<Foreign>,
 }
 
+/// The tags of the elements of an XML document, as far as it has been read.
+#[derive(Debug, Default)]
+pub struct Tags<'a> {
+    /// Where each begins, and the same for the other tag of the element.
+    list: Vec<(usize, Option<usize>)>,
+    /// The elements that have not ended, and where they are in `list`.
+    open: Vec<(&'a str, usize)>,
+}
+
+impl<'a> Tags<'a> {
+    pub fn start(&mut self, name: &'a str, at: usize) {
+        self.open.push((name, self.list.len()));
+        self.list.push((at, None));
+    }
+
+    pub fn end(&mut self, name: &str, at: usize) {
+        let start = self.open.pop_if(|(open, _)| *open == name);
+        let start = start.map(|(_, index)| &mut self.list[index]);
+        let partner = start.map(|start| {
+            start.1 = Some(at);
+            start.0
+        });
+        self.list.push((at, partner));
+    }
+
+    /// Whether the tags in `span` are those of an element and what is inside it.
+    fn are_one_element(&self, span: &Range<usize>) -> bool {
+        let place = |end| self.list.partition_point(|&(at, _)| at < end);
+        match self.list[place(span.start)..place(span.end)] {
+            [(_, Some(end)), .., (last, _)] => end == last,
+            _ => false,
+        }
+    }
+
+    /// Those in `span`, each with the place of the other tag of the element.
+    fn inside(&self, span: &Range<usize>) -> impl Iterator<Item = (usize, Option<usize>)> {
+        let first = self.list.partition_point(|&(at, _)| at < span.start);
+        let inside = self.list[first..].iter().copied();
+        inside.take_while(|&(at, _)| at < span.end)
+    }
+}
+
+/// What the codes of a unit have to do with each other and with what is between them.
+#[derive(Debug, Default)]
+pub struct Ties {
+    /// The tags in codes, each with its partner if a code has that as well.
+    list: Vec<(usize, Option<usize>)>,
+    /// Whether anything in the unit belongs to something else.
+    has_foreign: bool,
+    /// Whether that has the partner of a tag in a code.
+    pub to_foreign: bool,
+    /// Whether a code for a group has only a part of it.
+    pub has_half: bool,
+    /// How many codes begin or end a CDATA section.
+    sections: usize,
+}
+
+impl Ties {
+    /// Whether `codes`, the final ones of the unit, have to stay in order for a reason that
+    /// they do not show.
+    pub fn bind(&self, codes: &[Code<'_>]) -> bool {
+        let code_at = |at: usize| {
+            let after = codes.partition_point(|code| {
+                let span = code.span.as_ref();
+                span.is_none_or(|span| span.start <= at)
+            });
+            let code = after.checked_sub(1).map(|index| &codes[index]);
+            code.filter(|code| code.span.as_ref().is_some_and(|span| span.contains(&at)))
+        };
+        // A CDATA section can have a part of an element that is not to be translated.
+        let hides = |code: &&Code<'_>| code.kind == CodeKind::Placeholder || is_section_limit(code);
+        let is_hidden = |&(tag, partner): &(usize, Option<usize>)| {
+            let code = code_at(tag).filter(hides);
+            let span = code.and_then(|code| code.span.as_ref());
+            span.is_some_and(|span| partner.is_none_or(|partner| !span.contains(&partner)))
+        };
+        let is_alone = self.list.iter().any(|(_, partner)| partner.is_none());
+        // The code finder can match only one end of a section.
+        let sections = codes.iter().filter(|code| is_section_limit(code)).count();
+        self.has_half
+            || (self.has_foreign && is_alone)
+            || self.sections != sections
+            || self.list.iter().any(is_hidden)
+    }
+}
+
 /// How the markers of units and groups begin.
 pub const UNIT_MARKER: &str = "[#$tu";
+/// The type of a code for an inline element that is not to be translated.
+pub const PROTECTED_TYPE: &str = "inline excluded";
 const GROUP_MARKER: &str = "[#$sg";
+
+/// Whether a code stands for a group inside a unit.
+fn is_group(code: &Code<'_>) -> bool {
+    code.data.starts_with(GROUP_MARKER) && code.code_type != PROTECTED_TYPE
+}
 
 #[derive(Debug)]
 enum Piece {
@@ -62,12 +156,12 @@ impl<'a> Draft<'a> {
             let span = match piece {
                 Piece::Text(span) | Piece::Reference(span, _) => span,
                 Piece::Code => match codes.next() {
-                    Some(Code {
-                        span: Some(span),
-                        data,
-                        ..
-                    }) => {
-                        group = data.starts_with(GROUP_MARKER).then(|| data.to_string());
+                    Some(
+                        code @ Code {
+                            span: Some(span), ..
+                        },
+                    ) => {
+                        group = is_group(code).then(|| code.data.to_string());
                         span
                     }
                     _ => continue,
@@ -89,6 +183,47 @@ impl<'a> Draft<'a> {
         }
         foreign.sort_by_key(|foreign| foreign.span.start);
         Some((whole?, foreign))
+    }
+
+    /// Where the tags in the unit's codes have their partners.
+    pub fn ties(&self, tags: &Tags<'_>) -> Ties {
+        let mut ties = Ties::default();
+        let mut foreign: Vec<Range<usize>> = Vec::new();
+        let mut codes = self.codes.iter();
+        let mut whole: Option<Range<usize>> = None;
+        for piece in &self.pieces {
+            let span = match piece {
+                Piece::Text(span) | Piece::Reference(span, _) => Some(span),
+                Piece::Code => codes.next().and_then(|code| code.span.as_ref()),
+            };
+            let Some(span) = span else { continue };
+            let whole = whole.get_or_insert(span.start..span.start);
+            if whole.end < span.start {
+                foreign.push(whole.end..span.start);
+            }
+            whole.end = whole.end.max(span.end);
+        }
+        let whole = whole.unwrap_or_default();
+        ties.has_foreign = !foreign.is_empty();
+        for code in &self.codes {
+            let Some(span) = &code.span else { continue };
+            ties.sections += usize::from(is_section_limit(code));
+            if is_group(code) {
+                // Another element can end it, and it can take what follows its own one.
+                ties.has_half |= !tags.are_one_element(span);
+                continue;
+            }
+            for (tag, partner) in tags.inside(span) {
+                let partner = partner.filter(|partner| whole.contains(partner));
+                let is_foreign = partner.is_some_and(|partner| {
+                    let next = foreign.partition_point(|foreign| foreign.end <= partner);
+                    foreign.get(next).is_some_and(|next| next.start <= partner)
+                });
+                ties.to_foreign |= is_foreign;
+                ties.list.push((tag, partner.filter(|_| !is_foreign)));
+            }
+        }
+        ties
     }
 
     pub fn mark(&mut self, attribute: Foreign) {

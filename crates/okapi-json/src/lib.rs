@@ -31,6 +31,7 @@ mod text;
 pub use config::Config;
 
 use std::fmt;
+use std::ops::Range;
 use std::sync::Arc;
 
 use okapi_core::{
@@ -111,7 +112,7 @@ impl Embedding for JsonFilter {
         site: &Site,
         content: &str,
         edits: &[Replacement],
-    ) -> Vec<Replacement> {
+    ) -> (Vec<Replacement>, Vec<Range<usize>>) {
         let span = site.span.clone();
         let edits = edits.iter();
         let edits: Vec<_> = edits
@@ -121,7 +122,7 @@ impl Embedding for JsonFilter {
         let escape_slashes = self.config.escape_forward_slashes;
         let value = text::replace(&input[span.clone()], quote, escape_slashes, &edits);
         let content = vec![ReplacementPart::Text(value)];
-        vec![Replacement { span, content }]
+        (vec![Replacement { span, content }], Vec::new())
     }
 }
 

@@ -16,6 +16,7 @@ use crate::config::{AttributeAction, AttributeRule, Condition, Config, Dialect, 
 use crate::parser::{Attribute, Parser, Tag, TagKind, Token, is_whitespace};
 use crate::rules::{Kinds, Rule, RuleKind, State};
 use crate::tag::{Shown, ShownAttribute, StartTag, decode};
+use crate::text::Tags;
 use crate::{elements, embed};
 
 const XHTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
@@ -55,6 +56,9 @@ pub fn extract<'a>(
             && crate::declared_encoding(input.as_bytes()).is_none(),
         error: None,
     };
+    if config.dialect == Dialect::Xml {
+        extractor.builder.tags = Some(Tags::default());
+    }
     let mut parser = Parser::new(input);
     while let Some(token) = parser.next() {
         extractor.token(token, &parser.attributes);
@@ -130,10 +134,20 @@ impl<'f, 'a> Extractor<'f, 'a> {
                 self.builder.position = tag.end;
                 match tag.kind {
                     TagKind::Start => {
+                        if let Some(tags) = &mut self.builder.tags
+                            && !tag.is_self_closing(self.input)
+                        {
+                            tags.start(tag.name, tag.start);
+                        }
                         let start_tag = StartTag::new(self.input, tag, attributes);
                         self.start_tag(start_tag);
                     }
-                    TagKind::End => self.end_tag(tag),
+                    TagKind::End => {
+                        if let Some(tags) = &mut self.builder.tags {
+                            tags.end(tag.name, tag.start);
+                        }
+                        self.end_tag(tag);
+                    }
                     _ => self.special_tag(tag),
                 }
             }

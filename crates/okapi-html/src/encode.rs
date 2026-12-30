@@ -2,8 +2,9 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::ops::Range;
 
-use okapi_core::{CodeKind, Output, Part, Place, TextFragment, TextUnit};
+use okapi_core::{Code, CodeKind, FOUND_CODE_TYPE, Output, Part, Place, TextFragment, TextUnit};
 
 use crate::config::{Config, Dialect, QuoteMode};
 use crate::entities;
@@ -34,23 +35,126 @@ pub fn encode(
         line_break: None,
         previous: '\0',
     };
-    let mut verbatim = unit.place == Place::Verbatim;
+    let mut sections = Sections::new(input, unit);
     for part in target.parts() {
         match part {
-            Part::Text(run) if verbatim => encoder.verbatim(run, output),
+            Part::Text(run) if unit.place == Place::Verbatim || sections.depth > 0 => {
+                encoder.verbatim(run, output);
+            }
             Part::Text(run) => encoder.text(run, output),
             Part::Code(code) => {
-                if code.code_type == "cdata" && code.kind != CodeKind::Placeholder {
-                    verbatim = code.kind == CodeKind::Open;
-                }
                 encoder.previous = '\0';
-                output.push_code(code);
+                sections.push_code(code, output);
             }
         }
     }
     if unit.place == Place::Unquoted {
         output.push('"');
     }
+}
+
+const SECTION_START: &str = "<![CDATA[";
+const SECTION_END: &str = "]]>";
+
+/// Follows a translation into CDATA sections and out of them.
+struct Sections<'e> {
+    input: &'e str,
+    /// Where codes are that the source has inside a section, in order.
+    inside: Vec<usize>,
+    /// How many sections the text is in, as a translation can put one into another.
+    depth: usize,
+}
+
+impl<'e> Sections<'e> {
+    fn new(input: &'e str, unit: &TextUnit<'_>) -> Self {
+        let mut inside = Vec::new();
+        let mut in_section = false;
+        for code in &unit.source.codes {
+            let after = in_section_after(input, code, in_section);
+            if let (true, true, Some(span)) = (in_section, after, &code.span) {
+                inside.push(span.start);
+            }
+            in_section = after;
+        }
+        inside.sort_unstable();
+        Self {
+            input,
+            inside,
+            depth: 0,
+        }
+    }
+
+    /// Writes a code so that it means the same as in the source. A section that it cannot be
+    /// in is interrupted.
+    fn push_code(&mut self, code: &Code<'_>, output: &mut Output<'_>) {
+        let is_open = self.depth > 0;
+        let is_inside = |span: &Range<usize>| self.inside.binary_search(&span.start).is_ok();
+        match (is_section_limit(code), &code.span) {
+            (true, _) if code.kind == CodeKind::Open => {
+                self.depth += 1;
+                output.push_str(if is_open { SECTION_END } else { "" });
+                output.push_code(code);
+            }
+            (true, _) if !is_open => {}
+            (true, _) => {
+                self.depth -= 1;
+                output.push_code(code);
+                output.push_str(if self.depth > 0 { SECTION_START } else { "" });
+            }
+            (_, Some(span)) if code.code_type == FOUND_CODE_TYPE && !is_inside(span) => {
+                // It can have a whole section, or only one end of it.
+                output.push_code(code);
+                self.depth = in_section_after(self.input, code, is_open).into();
+            }
+            (_, Some(span)) if is_open != is_inside(span) => {
+                let (before, after) = match is_open {
+                    true => (SECTION_END, SECTION_START),
+                    false => (SECTION_START, SECTION_END),
+                };
+                output.push_str(before);
+                output.push_code(code);
+                output.push_str(after);
+            }
+            _ => output.push_code(code),
+        }
+    }
+}
+
+/// Whether a code is the start or the end of a CDATA section. An element can have the same
+/// type.
+pub fn is_section_limit(code: &Code<'_>) -> bool {
+    code.code_type == "cdata"
+        && match code.kind {
+            CodeKind::Open => code.data.starts_with("<!["),
+            CodeKind::Close => code.data == SECTION_END,
+            CodeKind::Placeholder => false,
+        }
+}
+
+/// Whether what follows `code` in the document is in a CDATA section.
+fn in_section_after(input: &str, code: &Code<'_>, mut in_section: bool) -> bool {
+    if is_section_limit(code) {
+        return code.kind == CodeKind::Open;
+    }
+    if let Some(span) = &code.span
+        && code.code_type == FOUND_CODE_TYPE
+    {
+        let mut rest = &input[span.clone()];
+        while let Some((_, after)) = split_at_limit(rest, in_section) {
+            rest = after;
+            in_section = !in_section;
+        }
+    }
+    in_section
+}
+
+/// The text up to where a CDATA section ends, if it is in one, or else begins, and the rest.
+pub fn split_at_limit(text: &str, in_section: bool) -> Option<(&str, &str)> {
+    let limit = match in_section {
+        true => SECTION_END,
+        false => SECTION_START,
+    };
+    Some(text.split_at(text.find(limit)? + limit.len()))
 }
 
 /// Writes characters that an encoding does not have, as character references. Those
@@ -199,10 +303,8 @@ impl<'a> References<'a> {
                 references.add(&input[start..span.start]);
             }
             start = start.max(span.end);
-            if let Some(code) = code
-                && code.code_type == "cdata"
-            {
-                in_section = code.kind == CodeKind::Open;
+            if let Some(code) = code {
+                in_section = in_section_after(input, code, in_section);
             }
         }
         if start < unit.span.end && !in_section {

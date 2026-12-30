@@ -43,7 +43,7 @@ elements:
     ))
 }
 
-fn to_xliff(filter: &XmlStreamFilter, input: &str, name: &str, config: Option<&str>) -> String {
+fn to_xliff(filter: &impl Filter, input: &str, name: &str, config: Option<&str>) -> String {
     let encoding = filter.declared_encoding(input.as_bytes());
     let options = Options {
         original: name,
@@ -430,37 +430,294 @@ fn text_around_other_units_does_not_break_elements() {
     let expected = [&IssueKind::MissingCode(1), &IssueKind::MisplacedCodes];
     assert_eq!(issues, expected);
 
-    // Codes that have both of their tags can move, with a subfilter too.
-    let filter = configured(
-        "global_pcdata_subfilter: okf_html
-elements: {p: {ruleTypes: [TEXTUNIT]}, '[biu]': {ruleTypes: [INLINE]}}",
-    );
-    let input = "<p><i>one</i> <u/> <p>b<b><span>three</span></b> x</p> <i>y</i></p>";
-    let pair = |id: u8, text: &str| {
-        format!("<bpt id=\"{id}\">&lt;i></bpt>{text}<ept id=\"{id}\">&lt;/i></ept>")
-    };
-    let empty = "<ph id=\"2\">&lt;u/></ph>";
+    // With a subfilter, the text stays as it is then.
+    let filter = configured(&format!("global_pcdata_subfilter: okf_html\n{INLINE}"));
+    let input = "<p><i>one</i> <u/> <p>b<b><span>three</span></b> x</p></p>";
     let close = "<it id=\"3\" pos=\"close\">&lt;/b></it>";
-    let source = format!("{} {empty} three{close} x", pair(1, "one"));
-    let nested = "<p>b<b><span></span></b>";
-    for (target, expected) in [
+    let one = pair(1, "i", "one");
+    let source = format!("{one} {EMPTY} three{close} x");
+    let (output, report) = translate(&filter, input, &[(&source, &source.replace("one", "1"))]);
+    assert_eq!(
+        output,
+        "<p><i>1</i> <u/> three<p>b<b><span></span></b> x</p></p>"
+    );
+    assert!(report.issues.is_empty());
+    for target in [
+        format!("{EMPTY} {one} 3{close} x"),
+        format!("{EMPTY}{EMPTY} {one} 3{close} x"),
+        format!("{one} {EMPTY} 3 x"),
+    ] {
+        let (output, report) = translate(&filter, input, &[(&source, &target)]);
+        assert_eq!(output, input);
+        let last = report.issues.last().map(|issue| &issue.kind);
+        assert_eq!(last, Some(&IssueKind::NotWritten), "{target}");
+    }
+}
+
+const INLINE: &str = "elements: {'[pq]': {ruleTypes: [TEXTUNIT]}, '[biu]': {ruleTypes: [INLINE]}}";
+const EMPTY: &str = "<ph id=\"2\">&lt;u/></ph>";
+
+fn pair(id: u8, tag: &str, text: &str) -> String {
+    format!("<bpt id=\"{id}\">&lt;{tag}></bpt>{text}<ept id=\"{id}\">&lt;/{tag}></ept>")
+}
+
+/// Codes can move and repeat around other units, which go after them.
+#[test]
+fn other_units_are_written_once() {
+    for subfilter in ["", "global_pcdata_subfilter: okf_html\n"] {
+        let filter = configured(&format!("{subfilter}{INLINE}"));
+        let one = pair(1, "i", "one");
+        let input = "<p><i>one</i> <u/> <q>a<span>w</span> <b>x</b></q></p>";
+        let source = format!("{one} {EMPTY} w {}", pair(3, "b", "x"));
+        for (target, expected) in [
+            (
+                format!("{EMPTY} {one}"),
+                "<p><u/> <i>one</i><q>a<span></span></q></p>",
+            ),
+            (
+                format!("{one}{EMPTY}{EMPTY} {}", pair(3, "b", "y")),
+                "<p><i>one</i><u/><u/> <b>y</b><q>a<span></span></q></p>",
+            ),
+        ] {
+            let (output, _) = translate(&filter, input, &[(&source, &target)]);
+            assert_eq!(output, expected, "{subfilter}");
+        }
+
+        // Nothing is copied together with what is between the codes.
+        let input = "<p>x <b/><![CDATA[once]]><u/> y</p>";
+        let codes = "<ph id=\"1\">&lt;b/></ph><ph id=\"2\">&lt;u/></ph>";
+        let twice = format!("x {codes}{codes} y");
+        let (output, _) = translate(&filter, input, &[(&format!("x {codes} y"), &twice)]);
+        assert_eq!(output, "<p>x <b/><u/><b/><u/> y<![CDATA[once]]></p>");
+
+        let input = "<p>x <q>a<span>w <?pi y?></span><i>z</i></q></p>";
+        let code = "<ph id=\"1\">&lt;?pi y?></ph>";
+        let source = format!("x w {code}{}", pair(2, "i", "z"));
+        let target = source.replace(code, &code.repeat(2));
+        let (output, _) = translate(&filter, input, &[(&source, &target)]);
+        let expected = "<p>x w <?pi y?><?pi y?><i>z</i><q>a<span></span></q></p>";
+        assert_eq!(output, expected);
+    }
+}
+
+/// Tags with one name can look like a pair although another unit has their partners.
+#[test]
+fn elements_are_told_apart_by_nesting() {
+    let input = "<p><u/> <i>z</i> <b> x <q>a <b> <span> y </span> </b></q> </b></p>";
+    let empty = EMPTY.replace('2', "1");
+    for (subfilter, expected, kind) in [
+        ("", None, IssueKind::MisplacedCodes),
         (
-            format!("{empty} {} 3{close} x", pair(1, "one")),
-            format!("<u/> <i>one</i> 3{nested} x</p>"),
-        ),
-        (
-            format!("{empty}{empty} {} 3{close} x", pair(1, "one")),
-            format!("<u/><u/> <i>one</i> 3{nested} x</p>"),
-        ),
-        (
-            format!("3{close} x {empty} {}", pair(1, "one")),
-            format!("3{nested} x <u/> <i>one</i></p>"),
+            "global_pcdata_subfilter: okf_html\n",
+            Some(input),
+            IssueKind::NotWritten,
         ),
     ] {
-        let input = input.split(" <i>y").next().unwrap().to_owned() + "</p>";
-        let (output, _) = translate(&filter, &input, &[(&source, &target)]);
-        assert_eq!(output, format!("<p>{expected}</p>"));
+        let filter = configured(&format!("{subfilter}{INLINE}"));
+        let xliff = to_xliff(&filter, input, "x.xml", None);
+        assert!(xliff.contains("<bpt id=\"3\">"), "{xliff}");
+        let source = xliff
+            .split("<target xml:lang=\"pl\">")
+            .find(|text| text.starts_with("<ph"));
+        let found = source.unwrap().split("</target>").next().unwrap();
+        let target = found.replacen(
+            &format!("{empty} {}", pair(2, "i", "z")),
+            &format!("{} {empty}", pair(2, "i", "z")),
+            1,
+        );
+        assert_ne!(found, target);
+        let (output, report) = translate(&filter, input, &[(found, &target)]);
+        match expected {
+            Some(expected) => assert_eq!(output, expected),
+            None => {
+                let nested = "<b><q>a <b> <span></span></b></q> </b></p>";
+                assert!(output.ends_with(nested), "{output}");
+            }
+        }
+        let issues: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
+        assert_eq!(issues, [&kind]);
     }
+}
+
+/// Some codes look as if they could be anywhere, but have only one tag of an element.
+#[test]
+fn split_elements_stay_in_order() {
+    let config = |more: &str| {
+        let rules = "attributes: {alt: {ruleTypes: [ATTRIBUTE_TRANS]}}
+elements: {p: {ruleTypes: [TEXTUNIT]}, '[bi]': {ruleTypes: [INLINE]}, '.*': {ruleTypes: [EXCLUDE], conditions: [translate, EQUALS, 'no']}}";
+        configured(&format!("{more}{rules}"))
+    };
+    let finder = "useCodeFinder: true
+codeFinderRules: \"#v1\\ncount.i=1\\nrule0=\\\\{.*?\\\\}\\nsample=\\nuseAllRulesWhenTesting.b=true\"\n";
+    for (more, input, codes) in [
+        (
+            "inlineCdata: true\n",
+            "<p>a <b translate='no'>k <![CDATA[t]]> z</b> b</p>",
+            ["<bpt", "<ph"],
+        ),
+        (
+            finder,
+            "<p>a {<b>} t {</b>} b</p>",
+            ["<ph id=\"1\"", "<ph id=\"2\""],
+        ),
+    ] {
+        let filter = config(more);
+        let (output, report) = change(&filter, input, |xliff| {
+            let start = xliff.find("<target xml:lang=\"pl\">a").unwrap();
+            let (before, target) = xliff.split_at(start);
+            let [first, second] = codes.map(|code| target.find(code).unwrap());
+            let end = target.rfind(" b</target>").unwrap();
+            let (one, two) = (&target[first..second], &target[second..end]);
+            format!("{before}{}{two}{one}{}", &target[..first], &target[end..])
+        });
+        let issues: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
+        assert_eq!(issues, [&IssueKind::MisplacedCodes], "{output}");
+        let tags = |text: &str| -> Vec<String> {
+            let tags = text.split('<').skip(1);
+            tags.map(|tag| tag.split('>').next().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(tags(&output), tags(&input.replace("[t]", "[]")), "{output}");
+    }
+}
+
+#[test]
+fn only_sections_have_the_text_of_sections() {
+    let config = "elements: {p: {ruleTypes: [TEXTUNIT]}, cdata: {ruleTypes: [INLINE]}}";
+    let filter = configured(config);
+    let entity = "<!DOCTYPE p [<!ENTITY co \"ACME\">]>";
+    let input = format!("{entity}<p><cdata>hello &co;</cdata> world</p>");
+    let code =
+        |text: &str| format!("<bpt id=\"1\">&lt;cdata></bpt>{text}<ept id=\"1\">&lt;/cdata></ept>");
+    let entity_code = "&amp;co;";
+    let source = code(&format!("hello {entity_code}")) + " world";
+    let target = code("a &lt; b &amp; c ]]> d") + " &amp;co;";
+    let expected = format!("{entity}<p><cdata>a &lt; b &amp; c ]]&gt; d</cdata> &co;</p>");
+    check(&filter, &input, &[(&source, &target)], &expected);
+
+    let inline = |_: &str| -> Result<Subfilter, FilterError> {
+        let config = Config::from_yaml(
+            "inlineCdata: true\nassumeWellformed: true\nelements: {b: {ruleTypes: [INLINE]}}",
+        )
+        .unwrap();
+        Ok(Arc::new(HtmlFilter::new(config)))
+    };
+    let config = "inlineCdata: true\nglobal_pcdata_subfilter: x\nattributes: {title: {ruleTypes: [ATTRIBUTE_TRANS]}}
+elements: {p: {ruleTypes: [TEXTUNIT]}, b: {ruleTypes: [INLINE]}, list: {ruleTypes: [GROUP]}}";
+    let config = XmlConfig::from_yaml(config).unwrap();
+    let filter = XmlStreamFilter::with_subfilters(config, inline).unwrap();
+    // A name in a section is a text.
+    let input = "<p>one <list><p><![CDATA[two]]></p></list> <![CDATA[see [#$sg1]]]></p>";
+    let (output, _) = change(&filter, input, |xliff| xliff.replace("one", "1"));
+    assert_eq!(output, input.replace("one", "1"));
+    let input = "<p><b title=\"foo\">one</b> <![CDATA[see <b [#$tu2]>two</b>]]></p>";
+    let (output, _) = change(&filter, input, |xliff| {
+        let (before, target) = xliff.split_at(xliff.find("<target xml:lang=\"pl\"><").unwrap());
+        let start = target.find("<bpt").unwrap();
+        let end = target.find("</ept>").unwrap() + "</ept>".len();
+        format!("{before}{}1{}", &target[..start], &target[end..])
+    });
+    assert_eq!(output, "<p>1 <![CDATA[see <b [#$tu2]>two</b>]]></p>");
+    // Codes can go into a section, or out of it.
+    let input = "<p><![CDATA[hello]]> <b>world</b></p>";
+    let (output, _) = change(&filter, input, |xliff| {
+        let start = xliff.find("<target xml:lang=\"pl\"><bpt").unwrap();
+        let (before, target) = xliff.split_at(start);
+        let bold = &target[target.rfind("<bpt").unwrap()..target.rfind("</ept>").unwrap() + 6];
+        let target = target.replace(bold, "");
+        let end = target.find("<ept").unwrap();
+        format!(
+            "{before}{} {bold} a &lt; b{}",
+            &target[..end],
+            &target[end..]
+        )
+    });
+    assert_eq!(
+        output,
+        "<p><![CDATA[hello ]]><b><![CDATA[world]]></b><![CDATA[ a < b]]> </p>"
+    );
+}
+
+/// Merges what `change` makes of the XLIFF.
+fn change(
+    filter: &XmlStreamFilter,
+    input: &str,
+    change: impl FnOnce(&str) -> String,
+) -> (String, MergeReport) {
+    let xliff = change(&to_xliff(filter, input, "x.xml", None));
+    merge(filter, input, &read(&xliff).unwrap()).unwrap()
+}
+
+/// The texts and codes of a target. Both ends of a pair are codes of their own.
+fn parts(target: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = target;
+    while let Some(start) = rest.find('<') {
+        let name = rest[start + 1..].split(' ').next().unwrap();
+        let end = format!("</{name}>");
+        let end = rest.find(&end).unwrap() + end.len();
+        parts.extend([&rest[..start], &rest[start..end]]);
+        rest = &rest[end..];
+    }
+    parts.push(rest);
+    parts.retain(|part| !part.is_empty());
+    parts
+}
+
+/// Whether each element ends inside the one it begins in.
+fn is_well_formed(xml: &str) -> bool {
+    let mut open = Vec::new();
+    for tag in xml.split('<').skip(1) {
+        let tag = tag.split('>').next().unwrap();
+        match tag.strip_prefix('/') {
+            Some(name) if open.pop() != Some(name) => return false,
+            None if !tag.ends_with('/') => open.push(tag.split(' ').next().unwrap()),
+            _ => {}
+        }
+    }
+    open.is_empty()
+}
+
+/// Every code or text of a target goes to every other place, or is lost.
+#[test]
+fn well_formed_documents_stay_so() {
+    let rules = "attributes: {title: {ruleTypes: [ATTRIBUTE_TRANS]}}
+elements: {'[pq]': {ruleTypes: [TEXTUNIT]}, '[biu]': {ruleTypes: [INLINE]}, list: {ruleTypes: [GROUP]}}";
+    let inputs = [
+        "<p>5 <list><list title=\"a\">z</list>a b <i><span>w</span> </i></list>world</p>",
+        "<p><u/> <i>z</i> <b> x <q>a <b> <span> y </span> </b></q> </b></p>",
+        "<p><i>one <b><span>x</span> y</b> <u>z</u></i> k</p>",
+        "<p><b title=\"c\">a <q>b</q></b> <i>c <list>d</list></i> <u/></p>",
+    ];
+    let mut reported = 0;
+    for subfilter in ["", "global_pcdata_subfilter: okf_html\n"] {
+        let filter = configured(&format!("{subfilter}{rules}"));
+        for input in inputs {
+            let xliff = to_xliff(&filter, input, "x.xml", None);
+            let start = "<target xml:lang=\"pl\">";
+            for (place, _) in xliff.match_indices(start) {
+                let (before, target) = xliff.split_at(place + start.len());
+                let (target, after) = target.split_at(target.find("</target>").unwrap());
+                let parts = parts(target);
+                for (from, to) in (0..parts.len()).flat_map(|from| {
+                    let places = (0..parts.len()).map(Some).chain([None]);
+                    places.map(move |to| (from, to))
+                }) {
+                    let mut parts = parts.clone();
+                    let part = parts.remove(from);
+                    if let Some(to) = to {
+                        parts.insert(to, part);
+                    }
+                    let target = parts.concat();
+                    let changed = read(&format!("{before}{target}{after}")).unwrap();
+                    let (output, report) = merge(&filter, input, &changed).unwrap();
+                    assert!(is_well_formed(&output), "{target}\n{output}");
+                    reported += usize::from(!report.issues.is_empty());
+                }
+            }
+        }
+    }
+    assert_ne!(reported, 0);
 }
 
 /// Elements can begin and end in different units. Their tags have to stay in order.
@@ -494,9 +751,6 @@ fn tags_that_cross_are_reported() {
     }
 
     let filter = configured(config);
-    let pair = |id: u8, tag: &str, text: &str| {
-        format!("<bpt id=\"{id}\">&lt;{tag}></bpt>{text}<ept id=\"{id}\">&lt;/{tag}></ept>")
-    };
     let input = "<p><b>x</b> <i>y</i></p>";
     let source = format!("{} {}", pair(1, "b", "x"), pair(2, "i", "y"));
     let nested = pair(2, "i", &pair(1, "b", "x"));
@@ -505,6 +759,17 @@ fn tags_that_cross_are_reported() {
     for (target, count) in [(nested, 0), (crossed, 1)] {
         let (_, report) = translate(&filter, input, &[(&source, &target)]);
         assert_eq!(report.issues.len(), count, "{target}");
+    }
+
+    // In HTML, a lost tag is only reported as such.
+    let html = HtmlFilter::default();
+    for lost in ["<bpt id=\"1\">&lt;b></bpt>", "<ept id=\"1\">&lt;/b></ept>"] {
+        let xliff = to_xliff(&html, input, "x.html", None);
+        let (before, target) = xliff.split_at(xliff.find("<target").unwrap());
+        let changed = format!("{before}{}", target.replacen(lost, "", 1));
+        let (_, report) = merge(&html, input, &read(&changed).unwrap()).unwrap();
+        let issues: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
+        assert_eq!(issues, [&IssueKind::MissingCode(1)]);
     }
 }
 

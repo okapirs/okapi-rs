@@ -29,7 +29,7 @@ pub use merge::{
 pub use params::Params;
 pub use pattern::{Pattern, PatternError};
 pub use resource::{
-    Code, CodeKind, ContextGroup, Foreign, Group, GroupMeta, Note, Part, Place, Property,
-    PropertyKind, ResourceId, Section, SectionParent, Site, Subdocument, SubdocumentId,
+    Code, CodeKind, CodeOrder, ContextGroup, Foreign, Group, GroupMeta, Note, Part, Place,
+    Property, PropertyKind, ResourceId, Section, SectionParent, Site, Subdocument, SubdocumentId,
     TextFragment, TextUnit, UnitMeta,
 };

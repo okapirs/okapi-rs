@@ -272,6 +272,21 @@ pub enum Place {
     Verbatim,
 }
 
+/// Where a translation can have the codes of a unit. If one has them elsewhere, a merge
+/// writes all of them after the text, as they are in the source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CodeOrder {
+    /// Anywhere.
+    #[default]
+    Free,
+    /// Where elements still contain each other. A tag whose partner is not in the text can
+    /// neither go nor pass another one.
+    Nested,
+    /// Only where the source has them, for a reason that they do not show. An example is an
+    /// element that begins in the text and ends in one of the [`TextUnit::foreign`] parts.
+    Fixed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextUnit<'a> {
     pub id: ResourceId,
@@ -287,6 +302,7 @@ pub struct TextUnit<'a> {
     /// When the text is replaced, each stays between the same codes, after the text there. If
     /// the translation has other codes, all follow it.
     pub foreign: Vec<Range<usize>>,
+    pub code_order: CodeOrder,
     pub place: Place,
     /// Whether whitespace is part of the text rather than of the layout.
     pub preserve_whitespace: bool,
@@ -304,6 +320,7 @@ impl<'a> TextUnit<'a> {
             target: None,
             span,
             foreign: Vec::new(),
+            code_order: CodeOrder::Free,
             place: Place::Content,
             preserve_whitespace: true,
             meta: None,
@@ -355,6 +372,9 @@ pub struct Site {
     pub span: Range<usize>,
     /// Parts of `span` that do not belong to it, in order.
     pub foreign: Vec<Foreign>,
+    /// Whether an element begins in the document and ends in one of these parts, or the other
+    /// way round.
+    pub is_tied: bool,
 }
 
 impl Site {
@@ -363,6 +383,7 @@ impl Site {
             place,
             span,
             foreign: Vec::new(),
+            is_tied: false,
         }
     }
 }

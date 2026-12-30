@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use crate::language::{is_right_to_left, same_language};
 use crate::{
-    Code, CodeKind, Event, Filter, FilterError, Place, Property, PropertyKind, Replacement,
-    ReplacementPart, ResourceId, Site, Subdocument, TextFragment, TextUnit,
+    Code, CodeKind, CodeOrder, Event, Filter, FilterError, Place, Property, PropertyKind,
+    Replacement, ReplacementPart, ResourceId, Site, Subdocument, TextFragment, TextUnit,
 };
 
 /// How much repeated codes may add to a document, if ten times its size is less. Codes
@@ -45,11 +45,10 @@ pub enum IssueKind {
     UnknownCode(u32),
     /// The translation repeats an inline code.
     RepeatedCode(u32),
-    /// The document does not allow the inline codes where the translation has them. If other
-    /// units are between them, or in Office documents, they are written where the source has
-    /// them, after or before the whole text. Otherwise they are written as they are. An
+    /// The document does not allow the inline codes where the translation has them. An
     /// example is the end of an element that began in another unit, before the end of one
-    /// that is inside it.
+    /// that is inside it. In HTML the codes are written as they are, and otherwise where the
+    /// source has them, after or before the whole text.
     MisplacedCodes,
     /// The document cannot hold some characters of the translation, such as control
     /// characters. They are left out.
@@ -134,6 +133,7 @@ pub fn merge(
             site: Site::new(Place::Content, 0..original.len()),
             original: original.into(),
             edits,
+            changed: Vec::new(),
         },
         unreadable: None,
     };
@@ -142,6 +142,10 @@ pub fn merge(
         Event::TextUnit(unit) => {
             if let Some((target, repeats)) = translations.target_of(&unit, &mut report) {
                 let issues = &mut report.issues;
+                if !layers.outer.is_empty() {
+                    let unit = (unit.span.clone(), unit.id.clone());
+                    layers.inner.changed.push(unit);
+                }
                 layers.inner.replace_unit(&unit, target, repeats, issues);
             }
         }
@@ -156,11 +160,11 @@ pub fn merge(
             }
         }
         Event::StartSubdocument(document) => layers.enter(document),
-        Event::EndSubdocument => layers.leave(),
+        Event::EndSubdocument => layers.leave(&mut report.issues),
         Event::StartGroup(_) | Event::EndGroup | Event::DocumentPart => {}
     })?;
     while !layers.outer.is_empty() {
-        layers.leave();
+        layers.leave(&mut report.issues);
     }
     if let Some(filter) = layers.unreadable {
         let message = format!("documents inside those of {filter}");
@@ -186,6 +190,8 @@ struct Layer<'f, 'a> {
     site: Site,
     original: Cow<'a, str>,
     edits: Edits,
+    /// The changed units of a document inside another, and where they are.
+    changed: Vec<(Range<usize>, ResourceId)>,
 }
 
 impl<'a> Layers<'_, 'a> {
@@ -208,11 +214,12 @@ impl<'a> Layers<'_, 'a> {
             site: document.site,
             original: document.content,
             edits,
+            changed: Vec::new(),
         };
         self.outer.push(std::mem::replace(&mut self.inner, inner));
     }
 
-    fn leave(&mut self) {
+    fn leave(&mut self, issues: &mut Vec<MergeIssue>) {
         let Some(outer) = self.outer.pop() else {
             return;
         };
@@ -221,15 +228,31 @@ impl<'a> Layers<'_, 'a> {
             filter,
             original,
             edits,
+            changed,
             ..
         } = &mut self.inner;
+        if !self.outer.is_empty() {
+            let units = inner.changed.iter();
+            changed.extend(units.map(|(_, id)| (inner.site.span.clone(), id.clone())));
+        }
         edits.repeated = inner.edits.repeated;
         if edits.repeated > edits.max_repeated {
             return;
         }
         let changes = inner.edits.into_replacements();
         if let (Some(embedding), false) = (filter.embedding(), changes.is_empty()) {
-            let changes = embedding.replace(original, &inner.site, &inner.original, &changes);
+            let (changes, left_out) =
+                embedding.replace(original, &inner.site, &inner.original, &changes);
+            let is_left_out = |unit: &Range<usize>| {
+                let edit = left_out.get(left_out.partition_point(|edit| edit.end < unit.end));
+                edit.is_some_and(|edit| edit.start <= unit.start)
+            };
+            for (span, unit) in inner.changed {
+                if is_left_out(&span) {
+                    let kind = IssueKind::NotWritten;
+                    issues.push(MergeIssue { unit, kind });
+                }
+            }
             for Replacement { span, content } in changes {
                 edits.replace(original, span, true, |output| {
                     for part in content {
@@ -258,14 +281,15 @@ impl Layer<'_, '_> {
             codes.map(|code| code.span.clone()).collect::<Vec<_>>()
         };
         let mut foreign = &*unit.foreign;
-        let mut is_misplaced = are_tangled(source, &target);
-        if !foreign.is_empty() && places(source) != places(&target) {
-            // As long as each tag has its partner in the text, the foreign parts have theirs
-            // as well, and can be after it. Otherwise all have to stay in order.
-            let has_partner = |code: &Code<'_>| code.paired || code.kind == CodeKind::Placeholder;
-            if source.codes.iter().all(has_partner) {
-                foreign = &[];
-            } else {
+        let mut is_misplaced = false;
+        if places(source) != places(&target) {
+            let (before, after) = (Nesting::of(source), Nesting::of(&target));
+            is_misplaced = match unit.code_order {
+                CodeOrder::Free => !after.resembles(&before),
+                CodeOrder::Nested => !after.replaces(&before),
+                CodeOrder::Fixed => true,
+            };
+            if is_misplaced && unit.code_order != CodeOrder::Free {
                 let after = target.text.len();
                 let codes = source.codes.iter().map(Code::borrowed);
                 target.codes = codes
@@ -274,7 +298,9 @@ impl Layer<'_, '_> {
                         ..code
                     })
                     .collect();
-                is_misplaced = true;
+            } else {
+                // They have both tags of their elements.
+                foreign = &[];
             }
         }
         if is_misplaced {
@@ -748,48 +774,59 @@ fn same_content(a: &TextFragment<'_>, b: &TextFragment<'_>) -> bool {
     a.text == b.text && a.codes.iter().map(place).eq(b.codes.iter().map(place))
 }
 
-/// Whether the tags of the elements in a translation cross, unlike in the source.
-fn are_tangled(source: &TextFragment<'_>, target: &TextFragment<'_>) -> bool {
-    let (source, target) = (Nesting::of(source), Nesting::of(target));
-    // Codes that are lost are reported as such.
-    let kept: HashSet<_> = target.halves.iter().map(|(half, _)| half).collect();
-    let halves = source.halves.iter().filter(|(half, _)| kept.contains(half));
-    (target.crosses && !source.crosses) || !halves.eq(&target.halves)
-}
-
 /// How the elements of a text contain each other.
 #[derive(Default)]
 struct Nesting {
     /// Whether an element ends outside the one it begins in.
     crosses: bool,
+    /// Whether an element lacks a tag that the source has.
+    is_incomplete: bool,
     /// The codes with only one tag of an element, and how many others they are in.
     halves: Vec<((u32, CodeKind), usize)>,
+    /// Whether there is a code that is not from the document.
+    has_unknown: bool,
 }
 
 impl Nesting {
     fn of(text: &TextFragment<'_>) -> Self {
         let mut nesting = Self::default();
+        let mut excess = HashMap::new();
+        for code in text.codes.iter().filter(|code| code.paired) {
+            let excess = excess.entry(code.id).or_insert(0i64);
+            *excess += if code.kind == CodeKind::Open { 1 } else { -1 };
+        }
+        excess.retain(|_, excess| *excess != 0);
+        nesting.is_incomplete = !excess.is_empty();
         let mut open = Vec::new();
-        let mut seen = HashSet::new();
         for code in &text.codes {
+            nesting.has_unknown |= code.span.is_none();
             match code.kind {
                 CodeKind::Placeholder => {}
+                _ if code.paired && excess.contains_key(&code.id) => {}
                 CodeKind::Open if code.paired => open.push(code.id),
                 CodeKind::Close if code.paired => {
-                    if open.last() == Some(&code.id) {
-                        open.pop();
-                    } else {
-                        nesting.crosses = true;
-                    }
+                    nesting.crosses |= open.pop_if(|id| *id == code.id).is_none();
                 }
-                kind => {
-                    if seen.insert((code.id, kind)) {
-                        nesting.halves.push(((code.id, kind), open.len()));
-                    }
-                }
+                kind => nesting.halves.push(((code.id, kind), open.len())),
             }
         }
+        nesting.crosses |= !open.is_empty();
         nesting
+    }
+
+    /// Whether this can be written instead of `source` without breaking elements.
+    fn replaces(&self, source: &Self) -> bool {
+        !self.crosses && !self.is_incomplete && !self.has_unknown && self.halves == source.halves
+    }
+
+    /// Whether this is like `source`, apart from codes that are lost or repeated. Those are
+    /// reported as such.
+    fn resembles(&self, source: &Self) -> bool {
+        let mut seen = HashSet::new();
+        let halves = self.halves.iter().filter(|(half, _)| seen.insert(*half));
+        let halves: Vec<_> = halves.collect();
+        let kept = source.halves.iter().filter(|(half, _)| seen.contains(half));
+        (source.crosses || !self.crosses) && kept.eq(halves)
     }
 }
 

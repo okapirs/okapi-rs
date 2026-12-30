@@ -2,13 +2,13 @@
 //! go back into the XML.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 
 use okapi_core::{Foreign, Place, Replacement, ReplacementPart, Site};
 
 use crate::config::Config;
-use crate::encode::{References, line_break, reference, split_section_ends};
+use crate::encode::{References, line_break, reference, split_at_limit, split_section_ends};
 use crate::parser::{Parser, TagKind, Token, is_name};
 use crate::text::UNIT_MARKER;
 use crate::{entities, tag};
@@ -197,13 +197,14 @@ pub fn replace(
     site: &Site,
     content: &str,
     edits: &[Replacement],
-) -> Vec<Replacement> {
+) -> (Vec<Replacement>, Vec<Range<usize>>) {
     let span = site.span.clone();
     let pieces = match site.place {
         Place::Verbatim => {
             // Seen as a whole, as an end of the section can come from two edits.
             let text = apply(content, 0..content.len(), edits);
-            return vec![whole(span, split_section_ends(&text).into_owned())];
+            let text = split_section_ends(&text).into_owned();
+            return (vec![whole(span, text)], Vec::new());
         }
         Place::Content => text_pieces(config, input, site),
         Place::Quoted | Place::Unquoted => attribute_pieces(input, span.clone()),
@@ -212,6 +213,7 @@ pub fn replace(
         content,
         site,
         references: references(&pieces),
+        tags: element_tags(input, &pieces),
         pieces,
         keep_references: config.preserve_references && site.place == Place::Content,
         line_break: line_break(input),
@@ -221,13 +223,20 @@ pub fn replace(
             Place::Content | Place::Verbatim => None,
         },
     };
-    let changes = edits.iter().map(|edit| writer.replacement(edit)).collect();
+    let mut changes = Vec::with_capacity(edits.len());
+    let mut left_out = Vec::new();
+    for edit in edits {
+        match writer.replacement(edit) {
+            Some(change) => changes.push(change),
+            None => left_out.push(edit.span.clone()),
+        }
+    }
     if site.place != Place::Unquoted {
-        return changes;
+        return (changes, left_out);
     }
     // Nothing between the quotes can be one, which it could without them.
     let value = apply(input, span.clone(), &changes).replace('"', "&quot;");
-    vec![whole(span, format!("\"{value}\""))]
+    (vec![whole(span, format!("\"{value}\""))], left_out)
 }
 
 /// The references of a document in the XML that do not stand for a character.
@@ -241,6 +250,60 @@ fn references<'a>(pieces: &[Piece<'a>]) -> References<'a> {
         }
     }
     references
+}
+
+/// The start or end tag of an element of the XML in the text of a document.
+struct ElementTag<'a> {
+    name: &'a str,
+    is_start: bool,
+    span: Range<usize>,
+}
+
+fn element_tags<'a>(input: &'a str, pieces: &[Piece<'_>]) -> Vec<ElementTag<'a>> {
+    // A tag can have marks in it.
+    let tags = pieces.chunk_by(|a, b| a.tag.is_some() && a.tag == b.tag);
+    let tags = tags.filter_map(|tag| {
+        let (first, last) = (tag.first()?, tag.last()?);
+        let is_start = match first.tag?.kind {
+            TagKind::Start => true,
+            TagKind::End => false,
+            _ => return None,
+        };
+        let span = first.outer.start..last.outer.end;
+        let text = &input[span.clone()];
+        let name = text.trim_start_matches(['<', '/']);
+        let name = &name[..name.find(|c| !is_name(c)).unwrap_or(name.len())];
+        (!is_start || !text.ends_with("/>")).then_some(ElementTag {
+            name,
+            is_start,
+            span,
+        })
+    });
+    tags.collect()
+}
+
+/// The names of tags whose partners are missing. A text can only take the place of one with
+/// the same.
+#[derive(Default, PartialEq, Eq)]
+struct Unmatched<'a> {
+    /// Those without a start, and whether they are inside an element that has one.
+    ends: Vec<(&'a str, bool)>,
+    starts: Vec<&'a str>,
+}
+
+impl<'a> Unmatched<'a> {
+    fn among(tags: impl IntoIterator<Item = &'a ElementTag<'a>>) -> Self {
+        let mut unmatched = Self::default();
+        for tag in tags {
+            if tag.is_start {
+                unmatched.starts.push(tag.name);
+            } else if unmatched.starts.pop_if(|name| *name == tag.name).is_none() {
+                let is_inside = !unmatched.starts.is_empty();
+                unmatched.ends.push((tag.name, is_inside));
+            }
+        }
+        unmatched
+    }
 }
 
 fn whole(span: Range<usize>, text: String) -> Replacement {
@@ -268,6 +331,7 @@ struct Writer<'a> {
     content: &'a str,
     site: &'a Site,
     pieces: Vec<Piece<'a>>,
+    tags: Vec<ElementTag<'a>>,
     references: References<'a>,
     /// Whether the document has references as they are in the XML.
     keep_references: bool,
@@ -290,7 +354,8 @@ enum Part {
 }
 
 impl Writer<'_> {
-    fn replacement(&self, edit: &Replacement) -> Replacement {
+    /// Nothing if the XML would not be well-formed any more.
+    fn replacement(&self, edit: &Replacement) -> Option<Replacement> {
         let mut parts = Vec::new();
         let start = match self.pieces.get(self.piece_at(edit.span.start)) {
             Some(piece) if piece.is_verbatim() => {
@@ -306,11 +371,23 @@ impl Writer<'_> {
         };
         let mut copied = Vec::new();
         let mut at = edit.span.start;
+        // A translation can end a CDATA section and begin another one.
+        let mut in_section = self.is_in_section(at);
         for part in &edit.content {
             match part {
-                ReplacementPart::Text(text) => push(text, self.tag_around(at), &mut parts),
+                ReplacementPart::Text(text) => {
+                    let tag = self.tag_around(at).filter(|&tag| tag != TagKind::Cdata);
+                    if tag.is_some() {
+                        push(text, tag, &mut parts);
+                    } else {
+                        in_section = push_sections(text, in_section, &mut parts);
+                    }
+                }
                 ReplacementPart::Copy(span) => {
                     self.copy(span.clone(), &mut parts);
+                    if !span.is_empty() {
+                        in_section = self.is_in_section(span.end);
+                    }
                     copied.push(span.clone());
                     at = span.end;
                 }
@@ -339,11 +416,18 @@ impl Writer<'_> {
                 Part::Copy(span) => content.push(ReplacementPart::Copy(span)),
             }
         }
-        self.add_lost(start..end, &mut content);
-        Replacement {
+        let tags = content.iter().filter_map(|part| match part {
+            ReplacementPart::Copy(span) => Some(self.tags_in(span)),
+            ReplacementPart::Text(_) => None,
+        });
+        if Unmatched::among(tags.flatten()) != Unmatched::among(self.tags_in(&(start..end))) {
+            return None;
+        }
+        let content = self.with_foreign(start..end, content)?;
+        Some(Replacement {
             span: start..end,
             content,
-        }
+        })
     }
 
     /// The piece with the character at `at`.
@@ -358,6 +442,11 @@ impl Writer<'_> {
         (tag_at(at.checked_sub(1)?) == Some(tag)).then_some(tag.kind)
     }
 
+    /// Whether a place in the document is in the text of a CDATA section.
+    fn is_in_section(&self, at: usize) -> bool {
+        self.tag_around(at) == Some(TagKind::Cdata)
+    }
+
     /// Text of the document that the XML cannot be copied for.
     fn push_text(&self, span: Range<usize>, parts: &mut Vec<Part>) {
         let tag = self.tag_around(span.start);
@@ -365,8 +454,8 @@ impl Writer<'_> {
         push(&self.content[span], tag, parts);
     }
 
-    /// Adds where a part of the document is in the XML. A piece that is not written as it is
-    /// can only be copied as a whole.
+    /// Adds where a part of the document is in the XML, without anything else that is between.
+    /// A piece that is not written as it is can only be copied as a whole.
     fn copy(&self, span: Range<usize>, parts: &mut Vec<Part>) {
         if span.is_empty() {
             return;
@@ -388,11 +477,15 @@ impl Writer<'_> {
             end = rest.start;
         }
         if start < end {
-            let first = &self.pieces[self.piece_at(start)];
-            let last = &self.pieces[self.piece_at(end - 1)];
-            let start = first.outer.start + (start - first.inner.start);
-            let end = last.outer.end - (last.inner.end - end);
-            parts.push(Part::Copy(start..end));
+            let pieces = &self.pieces[self.piece_at(start)..=self.piece_at(end - 1)];
+            for piece in pieces {
+                let start = piece.outer.start + start.saturating_sub(piece.inner.start);
+                let end = piece.outer.end - piece.inner.end.saturating_sub(end);
+                match parts.last_mut() {
+                    Some(Part::Copy(last)) if last.end == start => last.end = end,
+                    _ => parts.push(Part::Copy(start..end)),
+                }
+            }
         }
         self.push_text(rest, parts);
     }
@@ -402,7 +495,7 @@ impl Writer<'_> {
         let NewText { text, tag } = text;
         let mut copied = 0;
         let mut encoded = String::with_capacity(text.len());
-        for (name, span) in known.names_in(text) {
+        for (name, span) in known.names_in(text, *tag) {
             self.encode(&text[copied..name.start], *tag, &mut encoded);
             output.push(ReplacementPart::Text(std::mem::take(&mut encoded)));
             output.push(ReplacementPart::Copy(span));
@@ -413,153 +506,65 @@ impl Writer<'_> {
     }
 
     /// Adds the parts of the XML inside `span` that do not belong to the document and that
-    /// `content` does not have.
-    fn add_lost(&self, span: Range<usize>, content: &mut Vec<ReplacementPart>) {
+    /// `content` does not have. Nothing if there is no place for them.
+    fn with_foreign(
+        &self,
+        span: Range<usize>,
+        content: Vec<ReplacementPart>,
+    ) -> Option<Vec<ReplacementPart>> {
         let foreign = &self.site.foreign;
         let first = foreign.partition_point(|foreign| foreign.span.start < span.start);
         let foreign = &foreign[first..];
         let inside = foreign.partition_point(|foreign| foreign.span.end <= span.end);
         // An attribute cannot be without its tag.
-        let foreign = foreign[..inside]
-            .iter()
-            .filter(|foreign| !foreign.marker.starts_with(UNIT_MARKER));
-        let mut foreign = foreign.peekable();
+        let is_attribute = |foreign: &Foreign| foreign.marker.starts_with(UNIT_MARKER);
+        let foreign = foreign[..inside].iter();
+        let mut foreign = foreign.filter(|foreign| !is_attribute(foreign)).peekable();
         if foreign.peek().is_none() {
-            return;
+            return Some(content);
         }
         let copied = content.iter().filter_map(|part| match part {
             ReplacementPart::Copy(span) => Some(span.clone()),
             ReplacementPart::Text(_) => None,
         });
         let copied: Vec<_> = copied.collect();
-        // They stay between the same tags, unless the translation moved some.
         let in_order = copied.is_sorted_by(|a, b| a.end <= b.start);
         let copied = Spans::new(copied);
-        let lost: Vec<_> = foreign
-            .map(|foreign| foreign.span.clone())
+        let foreign = foreign.map(|foreign| foreign.span.clone());
+        let mut lost = foreign
             .filter(|foreign| !copied.overlap(foreign))
-            .collect();
-        let places = match in_order {
-            true => {
-                let copies = content.iter().filter_map(|part| match part {
-                    ReplacementPart::Copy(span) => Some(span.start),
-                    ReplacementPart::Text(_) => None,
-                });
-                let copies: Vec<_> = copies.collect();
-                let next = |lost: &Range<usize>| copies.partition_point(|&at| at < lost.start);
-                let next = |lost| copies.get(next(lost)).copied().map(Side::Before);
-                lost.iter().map(next).collect()
+            .peekable();
+        // They can be anywhere if they have both tags of their elements, and the text of its own.
+        let tags = self.tags_in(&span);
+        let has_place = match (in_order, self.site.is_tied) {
+            (true, true) => tags.iter().all(|tag| copied.overlap(&tag.span)),
+            (true, false) => true,
+            (false, true) => false,
+            (false, false) => {
+                lost.peek().is_none() || Unmatched::among(tags) == Unmatched::default()
             }
-            false => self.places_by_tags(&span, &lost),
         };
-        insert(lost, places, content);
+        if !has_place {
+            return None;
+        }
+        let mut output = Vec::with_capacity(content.len());
+        for part in content {
+            // Otherwise they stay between the same tags.
+            if let (ReplacementPart::Copy(copy), true) = (&part, in_order) {
+                while let Some(lost) = lost.next_if(|lost| lost.start < copy.start) {
+                    output.push(ReplacementPart::Copy(lost));
+                }
+            }
+            output.push(part);
+        }
+        output.extend(lost.map(ReplacementPart::Copy));
+        Some(output)
     }
 
-    /// Next to which tag each of the `lost` parts has to be, if the translation has the tags in
-    /// another order. Only a tag without a partner in the text can have it in such a part.
-    /// They have to stay together, inside the same elements.
-    fn places_by_tags(&self, span: &Range<usize>, lost: &[Range<usize>]) -> Vec<Option<Side>> {
-        let tags = self.tags(span);
-        let mut elements = Vec::new();
-        // The innermost element around each tag without a partner and each lost part.
-        let mut alone = Vec::new();
-        let mut around = Vec::with_capacity(lost.len());
-        let mut rest = lost.iter().peekable();
-        for tag in &tags {
-            while rest.next_if(|lost| lost.start < tag.span.start).is_some() {
-                around.push((alone.len(), elements.last().copied()));
-            }
-            match (tag.has_partner, tag.is_start) {
-                (true, true) => elements.push(tag.span.start),
-                (true, false) => {
-                    elements.pop();
-                }
-                (false, _) => alone.push((&tag.span, elements.last().copied())),
-            }
-        }
-        around.extend(rest.map(|_| (alone.len(), None)));
-        let mut places = vec![None; lost.len()];
-        let mut last = HashMap::new();
-        let mut before = alone.iter().peekable();
-        for (index, &(passed, element)) in around.iter().enumerate() {
-            while alone.len() - before.len() < passed
-                && let Some((tag, element)) = before.next()
-            {
-                last.insert(*element, tag.end);
-            }
-            places[index] = last.get(&element).copied().map(Side::After);
-        }
-        let mut next = HashMap::new();
-        let mut after = alone.iter();
-        for (index, &(passed, element)) in around.iter().enumerate().rev() {
-            while after.len() > passed
-                && let Some((tag, element)) = after.next_back()
-            {
-                next.insert(*element, tag.start);
-            }
-            if let Some(&next) = next.get(&element) {
-                places[index] = Some(Side::Before(next));
-            }
-        }
-        places
-    }
-
-    /// The tags of elements in a part of the XML.
-    fn tags(&self, span: &Range<usize>) -> Vec<OuterTag> {
-        let first = self
-            .pieces
-            .partition_point(|piece| piece.outer.start < span.start);
-        let pieces = self.pieces[first..].iter();
-        let mut tags: Vec<OuterTag> = Vec::new();
-        // Which tags are open, and how many of each name.
-        let mut open: Vec<(&str, usize)> = Vec::new();
-        let mut names: HashMap<&str, usize> = HashMap::new();
-        for piece in pieces.take_while(|piece| piece.outer.end <= span.end) {
-            let Some(TagId { start, kind }) = piece.tag else {
-                continue;
-            };
-            let is_empty = piece.text.ends_with("/>");
-            if start < piece.outer.start {
-                // The rest of a tag with marks.
-                if let Some(last) = tags.last_mut().filter(|last| last.span.start == start) {
-                    last.span.end = piece.outer.end;
-                    if is_empty
-                        && last.is_start
-                        && let Some((name, _)) = open.pop()
-                    {
-                        *names.entry(name).or_default() -= 1;
-                        tags.pop();
-                    }
-                }
-                continue;
-            }
-            if !matches!(kind, TagKind::Start | TagKind::End) || is_empty {
-                continue;
-            }
-            let is_start = kind == TagKind::Start;
-            let name = piece.text.trim_start_matches(['<', '/']);
-            let name = &name[..name.find(|c| !is_name(c)).unwrap_or(name.len())];
-            let mut has_partner = false;
-            if is_start {
-                open.push((name, tags.len()));
-                *names.entry(name).or_default() += 1;
-            } else if names.get(name).is_some_and(|&count| count > 0) {
-                while let Some((other, partner)) = open.pop() {
-                    *names.entry(other).or_default() -= 1;
-                    if other == name {
-                        tags[partner].has_partner = true;
-                        has_partner = true;
-                        break;
-                    }
-                }
-            }
-            tags.push(OuterTag {
-                span: piece.outer.clone(),
-                is_start,
-                has_partner,
-            });
-        }
-        tags
+    /// The tags of the document that begin in a part of the XML.
+    fn tags_in(&self, span: &Range<usize>) -> &[ElementTag<'_>] {
+        let place = |at| self.tags.partition_point(|tag| tag.span.start < at);
+        &self.tags[place(span.start)..place(span.end)]
     }
 
     fn encode(&self, text: &str, tag: Option<TagKind>, output: &mut String) {
@@ -621,56 +626,25 @@ impl Writer<'_> {
     }
 }
 
-/// A start or end tag of the XML in the text of a document.
-struct OuterTag {
-    span: Range<usize>,
-    is_start: bool,
-    /// Whether the text has both tags of the element.
-    has_partner: bool,
-}
-
-/// A place next to something in the XML.
-#[derive(Debug, Clone, Copy)]
-enum Side {
-    /// Before what begins there.
-    Before(usize),
-    /// After what ends there.
-    After(usize),
-}
-
-/// Inserts the `lost` parts of the XML into `content` at their places, or else after it.
-fn insert(lost: Vec<Range<usize>>, places: Vec<Option<Side>>, content: &mut Vec<ReplacementPart>) {
-    let mut at: BTreeMap<(usize, bool), Vec<Range<usize>>> = BTreeMap::new();
-    let mut rest = Vec::new();
-    for (lost, place) in lost.into_iter().zip(places) {
-        match place {
-            Some(Side::Before(place)) => at.entry((place, true)).or_default().push(lost),
-            Some(Side::After(place)) => at.entry((place, false)).or_default().push(lost),
-            None => rest.push(lost),
-        }
+/// Adds text that begins in a CDATA section or not, and says the same for what follows it. The
+/// subfilter has written it for that place.
+fn push_sections(mut text: &str, mut in_section: bool, parts: &mut Vec<Part>) -> bool {
+    while let Some((before, rest)) = split_at_limit(text, in_section) {
+        // The limits are written as they are.
+        let start = before.len()
+            - if in_section {
+                "]]>".len()
+            } else {
+                "<![CDATA[".len()
+            };
+        let (before, limit) = before.split_at(start);
+        push(before, in_section.then_some(TagKind::Cdata), parts);
+        push(limit, Some(TagKind::Cdata), parts);
+        text = rest;
+        in_section = !in_section;
     }
-    for part in std::mem::take(content) {
-        let ReplacementPart::Copy(mut span) = part else {
-            content.push(part);
-            continue;
-        };
-        let inside = at.range((span.start, true)..(span.end, true));
-        let inside: Vec<_> = inside.map(|(&place, _)| place).collect();
-        for place in inside {
-            if span.start < place.0 {
-                content.push(ReplacementPart::Copy(span.start..place.0));
-                span.start = place.0;
-            }
-            let lost = at.remove(&place).unwrap_or_default();
-            content.extend(lost.into_iter().map(ReplacementPart::Copy));
-        }
-        if !span.is_empty() {
-            content.push(ReplacementPart::Copy(span));
-        }
-    }
-    rest.extend(at.into_values().flatten());
-    rest.sort_unstable_by_key(|lost| lost.start);
-    content.extend(rest.into_iter().map(ReplacementPart::Copy));
+    push(text, in_section.then_some(TagKind::Cdata), parts);
+    in_section
 }
 
 fn push(text: &str, tag: Option<TagKind>, parts: &mut Vec<Part>) {
@@ -727,6 +701,9 @@ impl Known {
             let piece = &pieces[first];
             let is_tag = text[name.clone()].starts_with('<');
             let outer = match piece.tag {
+                Some(tag) if tag.kind == TagKind::Cdata && piece.inner.start < place.start => {
+                    continue;
+                }
                 // The mark of an attribute only means something inside the tag.
                 Some(_) if !is_tag && !in_tag => continue,
                 Some(TagId { start: tag, .. }) if is_tag && tag == piece.outer.start => {
@@ -745,9 +722,9 @@ impl Known {
         known
     }
 
-    /// The names in new text and what each stands for.
-    fn names_in(&mut self, text: &str) -> Vec<(Range<usize>, Range<usize>)> {
-        if self.names.is_empty() {
+    /// The names in new text and what each stands for. A CDATA section has none.
+    fn names_in(&mut self, text: &str, tag: Option<TagKind>) -> Vec<(Range<usize>, Range<usize>)> {
+        if self.names.is_empty() || tag == Some(TagKind::Cdata) {
             return Vec::new();
         }
         let mut found = Vec::new();
@@ -786,10 +763,10 @@ impl Known {
         };
         let mut open = Vec::new();
         for part in parts {
-            let Part::Text(NewText { text, .. }) = part else {
+            let Part::Text(NewText { text, tag }) = part else {
                 continue;
             };
-            for (name, _) in names.names_in(text) {
+            for (name, _) in names.names_in(text, *tag) {
                 let Some(Token::Tag(tag)) = Parser::new(&text[name.clone()]).next() else {
                     continue;
                 };

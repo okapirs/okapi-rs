@@ -106,14 +106,14 @@ pub trait Embedding {
     /// Returns what to replace in `input` to make `edits` in the document at `site`, whose
     /// [`Subdocument::content`] is `content`. The edits are for `content`, and the result
     /// is for `input`. Both are in order, without overlaps, and begin and end between
-    /// characters.
+    /// characters. The second result is where `content` has edits that `input` cannot have.
     fn replace(
         &self,
         input: &str,
         site: &Site,
         content: &str,
         edits: &[Replacement],
-    ) -> Vec<Replacement>;
+    ) -> (Vec<Replacement>, Vec<Range<usize>>);
 }
 
 /// A change in a document that is inside another or around it, see [`Embedding::replace`].

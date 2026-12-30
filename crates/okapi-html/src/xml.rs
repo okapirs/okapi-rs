@@ -1,4 +1,5 @@
 use std::fmt;
+use std::ops::Range;
 use std::sync::Arc;
 
 use okapi_core::{
@@ -26,10 +27,10 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 /// - with `preserve_character_entities`, a merge does not escape the references again. An
 ///   ampersand that does not begin one is escaped;
 /// - a unit or group inside a translated text stays in the document, between the same codes
-///   and after the text there. Okapi can write `-ERR:REF-NOT-FOUND-` or nothing. If such a
-///   text has an end of an element without the start or the other way round, its codes have
-///   to stay in order as well, or the merge reports
-///   [`MisplacedCodes`](okapi_core::IssueKind::MisplacedCodes);
+///   and after the text there. Okapi can write `-ERR:REF-NOT-FOUND-` or nothing. If the
+///   translation has other codes, it goes after the text;
+/// - codes that move into a CDATA section or out of one stay what they are, so the section is
+///   interrupted;
 /// - tags in a text that a subfilter reads stay tags, and those written with references
 ///   stay text. Okapi escapes them all;
 /// - the subfilter sees such a tag as it is in the document, with a mark such as `[#$tu2]`
@@ -38,19 +39,18 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 /// - with subfilters for both text and CDATA sections, their documents are counted together,
 ///   as Okapi can give two units one identifier.
 ///
-/// If the document is well-formed, it still is after a merge, unless a translation loses or
-/// moves a code with only one of the tags of an element. That can be
+/// If the document is well-formed, it still is after a merge, whatever the translation does
+/// with its codes. If it loses or moves one so that elements would cross or lack a tag, all
+/// codes are written after the text, and the merge reports
+/// [`MisplacedCodes`](okapi_core::IssueKind::MisplacedCodes). The same goes for any other
+/// change to the codes of a text if one of them has only a part of an element, such as the
+/// start of one that ends in a unit inside the text. A text for a subfilter that cannot be
+/// changed without that stays as it is, with
+/// [`NotWritten`](okapi_core::IssueKind::NotWritten).
 ///
-/// - a tag of an inline element that begins in one unit and ends in another. The merge
-///   reports [`MisplacedCodes`](okapi_core::IssueKind::MisplacedCodes) if it moves;
-/// - a match of the code finder, or a part of an inline element that is not to be translated.
-///   Such an element can become several codes, as when it has CDATA sections or attributes
-///   that are translated. They look like any others, so the merge does not report that they
-///   were moved.
-///
-/// A subfilter sees no difference between a reference `&name;` to an entity of the document
-/// and the text `&amp;name;`. If the source of a text has the reference, a merge writes both
-/// as references.
+/// The XLIFF shows a reference `&name;` to an entity of the document and the text
+/// `&amp;name;` in the same way. If the source of a text has the reference, a merge writes
+/// both as references.
 ///
 /// Another filter can read CDATA sections, or texts and attributes, see
 /// [`XmlStreamFilter::with_subfilters`].
@@ -127,7 +127,7 @@ impl Embedding for XmlStreamFilter {
         site: &Site,
         content: &str,
         edits: &[Replacement],
-    ) -> Vec<Replacement> {
+    ) -> (Vec<Replacement>, Vec<Range<usize>>) {
         embed::replace(&self.config.rules, input, site, content, edits)
     }
 }
