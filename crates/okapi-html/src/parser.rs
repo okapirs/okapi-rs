@@ -8,6 +8,7 @@ use std::ops::Range;
 use memchr::{memchr, memchr2, memmem};
 
 use crate::reference;
+use crate::text::UNIT_MARKER;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TagKind {
@@ -307,6 +308,12 @@ impl<'a> Parser<'a> {
                 byte if byte.is_ascii() => byte as char,
                 _ => self.input[at..].chars().next()?,
             };
+            if let (State::Between, Some(length)) = (&state, marker_length(rest)) {
+                // The document around this one has an attribute there.
+                state = State::InName { start: at };
+                at += length;
+                continue;
+            }
             let mut error = || {
                 errors += 1;
                 errors <= MAX_ERRORS
@@ -527,6 +534,13 @@ fn declaration_ends(bytes: &[u8]) -> Vec<DeclarationEnd> {
 }
 
 /// Whitespace as HTML 4 defines it, with the zero width space.
+/// The length of the mark of an attribute, if `text` begins with one.
+fn marker_length(text: &[u8]) -> Option<usize> {
+    let number = text.strip_prefix(UNIT_MARKER.as_bytes())?;
+    let digits = number.iter().take_while(|b| b.is_ascii_digit()).count();
+    (digits > 0 && number.get(digits) == Some(&b']')).then_some(UNIT_MARKER.len() + digits + 1)
+}
+
 pub fn is_whitespace(c: char) -> bool {
     matches!(c, ' ' | '\n' | '\r' | '\t' | '\u{c}' | '\u{200b}')
 }

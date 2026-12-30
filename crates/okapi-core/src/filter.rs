@@ -93,6 +93,11 @@ pub trait Filter {
         output: &mut Output<'_>,
     );
 
+    /// Says which characters a document can have, if not all. A merge leaves out the others.
+    fn characters(&self) -> Option<fn(char) -> bool> {
+        None
+    }
+
     /// Returns a function that writes a character of `document` which the document's
     /// encoding does not have. It is called for each one in order.
     fn escaper<'d>(&self, document: &'d str) -> Escaper<'d>;

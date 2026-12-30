@@ -35,7 +35,8 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 ///   stay text. Okapi escapes them all;
 /// - the subfilter sees such a tag as it is in the document, with a mark such as `[#$tu2]`
 ///   for each attribute that is a unit of its own. If one of its attributes is an
-///   identifier or a language, Okapi leaves only `[#$dp1]` of the tag, as a part of the text;
+///   identifier or a language, Okapi leaves only `[#$dp1]` of the tag, as a part of the text.
+///   A tag with four or more marks is text in Okapi as well, and a code here;
 /// - with subfilters for both text and CDATA sections, their documents are counted together,
 ///   as Okapi can give two units one identifier.
 ///
@@ -47,6 +48,10 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 /// start of one that ends in a unit inside the text. A text for a subfilter that cannot be
 /// changed without that stays as it is, with
 /// [`NotWritten`](okapi_core::IssueKind::NotWritten).
+///
+/// If the root element itself is in a text, a translation cannot have anything outside it. So
+/// its tags, and what is before or after them, stay where they are. Characters that XML does
+/// not have are left out, with [`LostCharacters`](okapi_core::IssueKind::LostCharacters).
 ///
 /// The XLIFF shows a reference `&name;` to an entity of the document and the text
 /// `&amp;name;` in the same way. If the source of a text has the reference, a merge writes
@@ -181,6 +186,10 @@ impl Filter for XmlStreamFilter {
         output: &mut Output<'_>,
     ) {
         encode::encode(&self.config.rules, input, unit, target, output);
+    }
+
+    fn characters(&self) -> Option<fn(char) -> bool> {
+        Some(encode::is_xml_character)
     }
 
     fn escaper<'d>(&self, document: &'d str) -> Escaper<'d> {

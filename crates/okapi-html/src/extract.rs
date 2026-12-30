@@ -134,10 +134,11 @@ impl<'f, 'a> Extractor<'f, 'a> {
                 self.builder.position = tag.end;
                 match tag.kind {
                     TagKind::Start => {
-                        if let Some(tags) = &mut self.builder.tags
-                            && !tag.is_self_closing(self.input)
-                        {
-                            tags.start(tag.name, tag.start);
+                        if let Some(tags) = &mut self.builder.tags {
+                            match tag.is_self_closing(self.input) {
+                                true => tags.empty(tag.start),
+                                false => tags.start(tag.name, tag.start),
+                            }
                         }
                         let start_tag = StartTag::new(self.input, tag, attributes);
                         self.start_tag(start_tag);

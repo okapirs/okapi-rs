@@ -24,33 +24,101 @@ pub struct Draft<'a> {
 pub struct Tags<'a> {
     /// Where each begins, and the same for the other tag of the element.
     list: Vec<(usize, Option<usize>)>,
+    /// The start tag of the element around each, or around its element if it is an end tag.
+    parents: Vec<Option<usize>>,
     /// The elements that have not ended, and where they are in `list`.
     open: Vec<(&'a str, usize)>,
+    /// Where the tags of the root element begin.
+    root: Option<(usize, Option<usize>)>,
+    /// Whether another element follows that one, so that it cannot be the root.
+    has_others: bool,
 }
 
 impl<'a> Tags<'a> {
     pub fn start(&mut self, name: &'a str, at: usize) {
+        self.add_root(at, None);
+        self.parents.push(self.parent());
         self.open.push((name, self.list.len()));
         self.list.push((at, None));
     }
 
+    /// An element with one tag only.
+    pub fn empty(&mut self, at: usize) {
+        self.add_root(at, Some(at));
+    }
+
+    fn add_root(&mut self, at: usize, end: Option<usize>) {
+        self.has_others |= matches!(self.root, Some((_, Some(_))));
+        self.root.get_or_insert((at, end));
+    }
+
     pub fn end(&mut self, name: &str, at: usize) {
         let start = self.open.pop_if(|(open, _)| *open == name);
+        if let (Some((_, end @ None)), true) = (&mut self.root, self.open.is_empty()) {
+            *end = Some(at);
+        }
         let start = start.map(|(_, index)| &mut self.list[index]);
         let partner = start.map(|start| {
             start.1 = Some(at);
             start.0
         });
+        self.parents.push(self.parent());
         self.list.push((at, partner));
     }
 
-    /// Whether the tags in `span` are those of an element and what is inside it.
-    fn are_one_element(&self, span: &Range<usize>) -> bool {
-        let place = |end| self.list.partition_point(|&(at, _)| at < end);
-        match self.list[place(span.start)..place(span.end)] {
-            [(_, Some(end)), .., (last, _)] => end == last,
-            _ => false,
+    /// The [`outer codes`](okapi_core::TextUnit::outer_codes) of a text.
+    pub fn outer_codes(&self, source: &TextFragment<'_>) -> (usize, usize) {
+        if self.has_others {
+            return (0, 0);
         }
+        let codes = &source.codes;
+        let count = codes.len();
+        let until = |is_before: &dyn Fn(&Range<usize>) -> bool| {
+            codes.partition_point(|code| code.span.as_ref().is_some_and(is_before))
+        };
+        // How many codes there are up to the start of the root element, and from its end on.
+        let first = self
+            .root
+            .map(|(start, _)| until(&|span| span.start <= start));
+        let end = self.root.and_then(|(_, end)| end);
+        let last = end.map_or(0, |end| count - until(&|span| span.end <= end));
+        let is_after = end.is_some_and(|end| until(&|span| span.start <= end) == 0);
+        let outer = match first {
+            Some(first) if !is_after => (first, last),
+            // All of it is before the element, or after it.
+            _ => (count, count),
+        };
+        let is_blank = |text: &str| text.chars().all(is_whitespace);
+        let before = outer.0.checked_sub(1).map_or(0, |code| codes[code].offset);
+        let after = codes.get(count - outer.1);
+        let after = after.map_or(source.text.len(), |code| code.offset);
+        match is_blank(&source.text[..before]) && is_blank(&source.text[after..]) {
+            true => outer,
+            // The document is not well-formed anyway.
+            false => (0, 0),
+        }
+    }
+
+    /// Which of the tags began the innermost element here.
+    fn parent(&self) -> Option<usize> {
+        self.open.last().map(|&(_, index)| index)
+    }
+
+    /// Whether the elements that begin in `span` end there and the other way round. An empty
+    /// element with one tag is not among them.
+    fn are_whole(&self, span: &Range<usize>) -> bool {
+        let place = |end| self.list.partition_point(|&(at, _)| at < end);
+        let tags = place(span.start)..place(span.end);
+        let Some(last) = tags.clone().next_back() else {
+            return true;
+        };
+        let is_start =
+            |&(at, partner): &(usize, Option<usize>)| partner.is_some_and(|partner| at < partner);
+        let is_end =
+            |&(at, partner): &(usize, Option<usize>)| partner.is_some_and(|partner| partner < at);
+        is_start(&self.list[tags.start])
+            && is_end(&self.list[last])
+            && self.parents[tags.start] == self.parents[last]
     }
 
     /// Those in `span`, each with the place of the other tag of the element.
@@ -66,8 +134,8 @@ impl<'a> Tags<'a> {
 pub struct Ties {
     /// The tags in codes, each with its partner if a code has that as well.
     list: Vec<(usize, Option<usize>)>,
-    /// Whether anything in the unit belongs to something else.
-    has_foreign: bool,
+    /// The parts of the unit that belong to something else, in order.
+    foreign: Vec<Range<usize>>,
     /// Whether that has the partner of a tag in a code.
     pub to_foreign: bool,
     /// Whether a code for a group has only a part of it.
@@ -98,8 +166,17 @@ impl Ties {
         let is_alone = self.list.iter().any(|(_, partner)| partner.is_none());
         // The code finder can match only one end of a section.
         let sections = codes.iter().filter(|code| is_section_limit(code)).count();
+        // So can what it matches be on both sides of something else.
+        let has_foreign = |code: &Code<'_>| {
+            code.span.as_ref().is_some_and(|span| {
+                let next = self.foreign.partition_point(|next| next.end <= span.start);
+                let next = self.foreign.get(next);
+                next.is_some_and(|next| next.start < span.end)
+            })
+        };
         self.has_half
-            || (self.has_foreign && is_alone)
+            || (!self.foreign.is_empty() && is_alone)
+            || codes.iter().any(has_foreign)
             || self.sections != sections
             || self.list.iter().any(is_hidden)
     }
@@ -204,13 +281,12 @@ impl<'a> Draft<'a> {
             whole.end = whole.end.max(span.end);
         }
         let whole = whole.unwrap_or_default();
-        ties.has_foreign = !foreign.is_empty();
         for code in &self.codes {
             let Some(span) = &code.span else { continue };
             ties.sections += usize::from(is_section_limit(code));
             if is_group(code) {
                 // Another element can end it, and it can take what follows its own one.
-                ties.has_half |= !tags.are_one_element(span);
+                ties.has_half |= !tags.are_whole(span);
                 continue;
             }
             for (tag, partner) in tags.inside(span) {
@@ -223,6 +299,7 @@ impl<'a> Draft<'a> {
                 ties.list.push((tag, partner.filter(|_| !is_foreign)));
             }
         }
+        ties.foreign = foreign;
         ties
     }
 

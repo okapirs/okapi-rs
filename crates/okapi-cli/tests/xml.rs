@@ -638,6 +638,273 @@ elements: {p: {ruleTypes: [TEXTUNIT]}, b: {ruleTypes: [INLINE]}, list: {ruleType
     );
 }
 
+/// A filter with a subfilter that reads sections as a part of the text.
+fn with_inline_sections(yaml: &str) -> XmlStreamFilter {
+    let inline = |_: &str| -> Result<Subfilter, FilterError> {
+        let config =
+            "inlineCdata: true\nassumeWellformed: true\nelements: {b: {ruleTypes: [INLINE]}}";
+        Ok(Arc::new(HtmlFilter::new(
+            Config::from_yaml(config).unwrap(),
+        )))
+    };
+    let config = XmlConfig::from_yaml(&format!("global_pcdata_subfilter: x\n{yaml}")).unwrap();
+    XmlStreamFilter::with_subfilters(config, inline).unwrap()
+}
+
+const RULES: &str = "attributes: {title: {ruleTypes: [ATTRIBUTE_TRANS]}}
+elements: {p: {ruleTypes: [TEXTUNIT]}, '[biu]': {ruleTypes: [INLINE]}, list: {ruleTypes: [GROUP]}}";
+
+/// Merges `input` with `target` instead of the first target that has `source`.
+fn retarget(
+    filter: &XmlStreamFilter,
+    input: &str,
+    source: &str,
+    target: &str,
+) -> (String, Vec<IssueKind>) {
+    let (output, report) = change(filter, input, |xliff| {
+        let targets = xliff.match_indices("<target xml:lang=\"pl\">");
+        let mut targets = targets.map(|(at, tag)| {
+            let start = at + tag.len();
+            start..start + xliff[start..].find("</target>").unwrap()
+        });
+        let found = targets.find(|target| xliff[target.clone()].contains(source));
+        let found = found.unwrap_or_else(|| panic!("{source} is not in {xliff}"));
+        format!("{}{target}{}", &xliff[..found.start], &xliff[found.end..])
+    });
+    let issues = report.issues.into_iter().map(|issue| issue.kind);
+    (output, issues.collect())
+}
+
+#[test]
+fn sections_that_are_text_in_the_xml_stay_text() {
+    let html = configured(&format!("global_pcdata_subfilter: okf_html\n{RULES}"));
+    for (input, expected) in [
+        (
+            "<p>&lt;![CDATA[hello]]&gt;</p>",
+            "<p>&lt;![CDATA[a ]]]]&gt;&lt;![CDATA[&gt; b]]&gt;</p>",
+        ),
+        (
+            "<p title=\"&lt;![CDATA[hello]]&gt;\"/>",
+            "<p title=\"&lt;![CDATA[a ]]]]&gt;&lt;![CDATA[&gt; b]]&gt;\"/>",
+        ),
+        (
+            "<p><![CDATA[hello]]></p>",
+            "<p><![CDATA[a ]]]]><![CDATA[> b]]></p>",
+        ),
+    ] {
+        let (output, issues) = retarget(&html, input, "hello", "a ]]> b");
+        assert_eq!((&*output, &*issues), (expected, &[][..]));
+    }
+    // Without its end, a section cannot be written.
+    let input = "<p><![CDATA[hello]]></p>";
+    let target = "<bpt id=\"1\">&lt;![CDATA[</bpt>HELLO";
+    let filter = with_inline_sections(&format!("inlineCdata: true\n{RULES}"));
+    let (output, issues) = retarget(&filter, input, "hello", target);
+    assert_eq!(output, input);
+    assert!(issues.contains(&IssueKind::NotWritten), "{issues:?}");
+}
+
+/// A translation can have codes with anything in them.
+#[test]
+fn unknown_codes_do_not_break_the_xml() {
+    let rules = RULES.split_once('\n').unwrap().1;
+    let html = configured(&format!("global_pcdata_subfilter: okf_html\n{rules}"));
+    let inline = with_inline_sections(&format!("inlineCdata: true\n{RULES}"));
+    let code = |text: &str| format!("<ph id=\"99\">{text}</ph>");
+    for (filter, input, target, expected) in [
+        (
+            &html,
+            "<p>foo</p>",
+            code("&lt;![CDATA[") + "a",
+            "<p>&lt;![CDATA[a</p>",
+        ),
+        (
+            &inline,
+            "<p><![CDATA[foo]]></p>",
+            "a".to_owned() + &code("]]&gt;"),
+            "<p>a]]&gt;</p>",
+        ),
+        (
+            &html,
+            "<p><b title=\"foo\">hello</b></p>",
+            code("&quot;") + "a",
+            "<p><b title=\"&quot;a\">hello</b></p>",
+        ),
+        (
+            &html,
+            "<p><b title='foo'>hello</b></p>",
+            code("' title='&gt;&lt;x&gt;") + "a",
+            "<p><b title='&apos; title=&apos;>&lt;x>a'>hello</b></p>",
+        ),
+    ] {
+        let (output, issues) = retarget(filter, input, "foo", &target);
+        assert_eq!(output, expected);
+        assert!(issues.contains(&IssueKind::UnknownCode(99)), "{issues:?}");
+    }
+}
+
+/// Codes of the code finder are written as they are.
+#[test]
+fn found_codes_do_not_end_sections() {
+    let filter = |rule: &str| {
+        XmlStreamFilter::new(
+            XmlConfig::from_yaml(&format!(
+                "inlineCdata: true\nuseCodeFinder: true
+codeFinderRules: \"#v1\\ncount.i=1\\nrule0={rule}\\nsample=\\nuseAllRulesWhenTesting.b=true\"\n{}",
+                RULES.replace("{p:", "{'[pq]':")
+            ))
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let merged = |rule: &str, input: &str, order: &[usize]| {
+        let (output, _) = change(&filter(rule), input, |xliff| {
+            let start = "<target xml:lang=\"pl\">";
+            let (before, target) = xliff.split_at(xliff.rfind(start).unwrap() + start.len());
+            let (target, after) = target.split_at(target.find("</target>").unwrap());
+            let parts = parts(target);
+            let target: String = order.iter().map(|&index| parts[index]).collect();
+            format!("{before}{target}{after}")
+        });
+        output
+    };
+    let names = r"\\[\\[.*?\\]\\]";
+    let output = merged(names, "<p>&gt; [[a]] b</p>", &[1, 0, 2]);
+    assert_eq!(output, "<p>[[a]]&gt;  b</p>");
+    let output = merged(names, "<p><![CDATA[>[[a]]b]]></p>", &[0, 2, 1, 3, 4]);
+    assert_eq!(output, "<p><![CDATA[[[a]]]]><![CDATA[>b]]></p>");
+    let greater = "(>|&gt;)";
+    let output = merged(greater, "<p>a > ]]</p>", &[0, 2, 1]);
+    assert_eq!(output, "<p>a  ]]<![CDATA[]]>></p>");
+
+    let braces = r"\\{.*?\\}";
+    let input = "<p><![CDATA[one]]> {<b>bold</b>}</p>";
+    let output = merged(braces, input, &[0, 1, 3, 4, 2]);
+    assert_eq!(output, "<p><![CDATA[one ]]>{<b>bold</b>}<![CDATA[]]></p>");
+    // The code has the start of another unit.
+    let input = "<p>a {<q><span>b} c</span></q></p>";
+    let output = merged(braces, input, &[0, 1, 1, 2]);
+    assert_eq!(output, "<p>a  c{<q><span>b}</span></q></p>");
+    // One section inside another.
+    let input = "<p><![CDATA[one]]> <![CDATA[two]]> {x}</p>";
+    let output = merged(braces, input, &[0, 1, 4, 8, 5, 6, 2, 3, 7]);
+    assert_eq!(
+        output,
+        "<p><![CDATA[one]]><![CDATA[]]>{x}<![CDATA[two]]><![CDATA[]]>  </p>"
+    );
+}
+
+#[test]
+fn a_tag_with_many_texts_stays_a_tag() {
+    let filter = configured(&format!(
+        "global_pcdata_subfilter: okf_html\n{}",
+        RULES.replace("title:", "'[a-f]':")
+    ));
+    let input = "<p>one <u a=\"1a\" b=\"2a\" c=\"3a\" d=\"4a\" e=\"5a\"/> two</p>";
+    let (output, report) = change(&filter, input, |xliff| {
+        let xliff = xliff.replace(">3a</target>", ">3b</target>");
+        let xliff = xliff.replace("\"pl\">one ", "\"pl\">1 ");
+        xliff.replace(" two</target>", " 2</target>")
+    });
+    let expected = input.replace("3a", "3b").replace("one", "1");
+    assert_eq!(output, expected.replace("two", "2"));
+    assert_eq!(report.issues, []);
+}
+
+#[test]
+fn an_empty_group_does_not_keep_codes_in_order() {
+    let filter = configured(RULES);
+    let input = "<p><b>one</b> <i>two</i> <list title=\"t\"/> <u>x</u> <b>y</b></p>";
+    let (output, report) = change(&filter, input, |xliff| {
+        let start = xliff.rfind("<target xml:lang=\"pl\">").unwrap();
+        let (before, target) = xliff.split_at(start);
+        let [one, two] =
+            [(1, "b", "one"), (2, "i", "two")].map(|(id, tag, text)| pair(id, tag, text));
+        assert!(target.contains(&one) && target.contains(&two), "{target}");
+        let target = target
+            .replace(&one, "@")
+            .replace(&two, &one)
+            .replace('@', &two);
+        before.to_owned() + &target
+    });
+    assert_eq!(
+        output,
+        "<p><i>two</i> <b>one</b> <list title=\"t\"/> <u>x</u> <b>y</b></p>"
+    );
+    assert_eq!(report.issues, []);
+}
+
+/// A document can only have text in its root element.
+#[test]
+fn nothing_leaves_the_root_element() {
+    let rules = RULES.replace("[biu]", "[biur]");
+    let plain = configured(&rules);
+    let input = "<!-- c --><r>one <p>two</p> <b>three</b></r><?x?>";
+    let xliff = to_xliff(&plain, input, "x.xml", None);
+    let root = |text: &str| pair(1, "r", text) + "<ph id=\"3\">&lt;?x?></ph>";
+    let bold = pair(2, "b", "three");
+    assert!(xliff.contains(&root(&format!("one  {bold}"))), "{xliff}");
+    let all = "<!-- c --><r>1 three<p>two</p><b></b></r><?x?>";
+    for (target, expected, is_misplaced) in [
+        (
+            root(&format!("{bold} 1")),
+            "<!-- c --><r><p>two</p><b>three</b> 1</r><?x?>",
+            false,
+        ),
+        (root("") + "1 " + &bold, all, true),
+        ("1 ".to_owned() + &root(&bold), all, true),
+        (root(&format!("1 {}", root(&bold))), all, true),
+    ] {
+        let (output, issues) = retarget(&plain, input, "one", &target);
+        assert_eq!(output, expected);
+        assert_eq!(issues.contains(&IssueKind::MisplacedCodes), is_misplaced);
+    }
+    let input = "<!-- c --><r/>";
+    let (output, issues) = retarget(&plain, input, "r/>", "<ph id=\"1\">&lt;r/></ph>1");
+    assert_eq!(output, input);
+    assert_eq!(issues, [IssueKind::NotWritten]);
+}
+
+#[test]
+fn characters_that_xml_does_not_have_are_left_out() {
+    let html = format!("global_pcdata_subfilter: okf_html\n{RULES}");
+    for filter in [configured(RULES), configured(&html)] {
+        let input = "<p title=\"x\">one <b>two</b></p>";
+        let bold = pair(1, "b", "t&#2;wo");
+        let (output, issues) = retarget(&filter, input, "one", &format!("&#1;1&#xFFFE; {bold}"));
+        assert_eq!(output, "<p title=\"x\">1 <b>two</b></p>");
+        assert_eq!(issues, [IssueKind::LostCharacters]);
+    }
+}
+
+/// An inner document can end in the middle of a tag of the outer one.
+#[test]
+fn edits_do_not_cut_through_tags() {
+    let filter = configured(&format!(
+        "global_pcdata_subfilter: okf_html-wellFormed\n{RULES}"
+    ));
+    for input in [
+        "<p>a &lt;![CDATA[ <!--]]>--> word here</p>",
+        "<p>a &lt;![CDATA[ <?pi ]]> word ?> here</p>",
+        "<p>&lt;b title=\"<i class=\"> word here\">text</i></p>",
+    ] {
+        let (output, report) = change(&filter, input, |xliff| xliff.replace("word", "WORD"));
+        assert_eq!(output, input);
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|issue| issue.kind == IssueKind::NotWritten)
+        );
+    }
+    let input = "<p><i>a &lt;![CDATA[ word </i> tail ]]&gt; z</p>";
+    let (output, _) = change(&filter, input, |xliff| {
+        let (before, target) = xliff.split_at(xliff.rfind("word").unwrap());
+        before.to_owned() + &target.replace("word", "WORD")
+    });
+    assert_eq!(output, input.replace("word", "WORD"));
+}
+
 /// Merges what `change` makes of the XLIFF.
 fn change(
     filter: &XmlStreamFilter,

@@ -20,6 +20,7 @@
 //!
 //! [`XmlStreamFilter`] is Okapi's `okf_xmlstream`, which reads XML by the same steps.
 
+mod balance;
 mod builder;
 mod config;
 mod elements;

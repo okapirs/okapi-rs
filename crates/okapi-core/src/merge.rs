@@ -47,8 +47,9 @@ pub enum IssueKind {
     RepeatedCode(u32),
     /// The document does not allow the inline codes where the translation has them. An
     /// example is the end of an element that began in another unit, before the end of one
-    /// that is inside it. In HTML the codes are written as they are, and otherwise where the
-    /// source has them, after or before the whole text.
+    /// that is inside it. In HTML the codes are written as they are. XML has them in the order
+    /// of the source, after the whole text, and Office documents where the source has them,
+    /// after or before it.
     MisplacedCodes,
     /// The document cannot hold some characters of the translation, such as control
     /// characters. They are left out.
@@ -142,6 +143,13 @@ pub fn merge(
         Event::TextUnit(unit) => {
             if let Some((target, repeats)) = translations.target_of(&unit, &mut report) {
                 let issues = &mut report.issues;
+                let (target, is_whole) = with_characters(target, layers.characters());
+                if !is_whole {
+                    issues.push(MergeIssue {
+                        unit: unit.id.clone(),
+                        kind: IssueKind::LostCharacters,
+                    });
+                }
                 if !layers.outer.is_empty() {
                     let unit = (unit.span.clone(), unit.id.clone());
                     layers.inner.changed.push(unit);
@@ -195,6 +203,12 @@ struct Layer<'f, 'a> {
 }
 
 impl<'a> Layers<'_, 'a> {
+    /// Which characters all documents around a unit can have.
+    fn characters(&self) -> Option<fn(char) -> bool> {
+        let mut layers = self.outer.iter().chain([&self.inner]);
+        layers.find_map(|layer| layer.filter.characters())
+    }
+
     fn enter(&mut self, document: Subdocument<'a>) {
         let outer = &self.inner;
         let embedding = outer.filter.embedding();
@@ -280,28 +294,40 @@ impl Layer<'_, '_> {
             let codes = text.codes.iter();
             codes.map(|code| code.span.clone()).collect::<Vec<_>>()
         };
-        let mut foreign = &*unit.foreign;
-        let mut is_misplaced = false;
-        if places(source) != places(&target) {
+        let is_reordered = places(source) != places(&target);
+        let mut is_misplaced = !keeps_outer_codes(unit, &target);
+        if is_reordered && !is_misplaced {
             let (before, after) = (Nesting::of(source), Nesting::of(&target));
             is_misplaced = match unit.code_order {
                 CodeOrder::Free => !after.resembles(&before),
                 CodeOrder::Nested => !after.replaces(&before),
                 CodeOrder::Fixed => true,
             };
-            if is_misplaced && unit.code_order != CodeOrder::Free {
-                let after = target.text.len();
-                let codes = source.codes.iter().map(Code::borrowed);
-                target.codes = codes
-                    .map(|code| Code {
-                        offset: after,
-                        ..code
-                    })
-                    .collect();
-            } else {
-                // They have both tags of their elements.
-                foreign = &[];
+        }
+        let (first, last) = unit.outer_codes;
+        // Foreign parts can go before the codes that begin here or later.
+        let mut follow = 0;
+        if is_misplaced && unit.code_order != CodeOrder::Free {
+            if first + last > source.codes.len() {
+                let unit = unit.id.clone();
+                let kind = IssueKind::NotWritten;
+                return issues.push(MergeIssue { unit, kind });
             }
+            let after = target.text.len();
+            let codes = source.codes.iter().map(Code::borrowed).enumerate();
+            let codes = codes.map(|(index, code)| Code {
+                offset: if index < first { 0 } else { after },
+                ..code
+            });
+            target.codes = codes.collect();
+        } else if is_reordered {
+            // They have both tags of their elements.
+            let outer = source.codes.len() - last;
+            let outer = source.codes[outer..].iter().find_map(|code| {
+                let span = code.span.as_ref()?;
+                Some(span.start)
+            });
+            follow = outer.unwrap_or(usize::MAX);
         }
         if is_misplaced {
             issues.push(MergeIssue {
@@ -319,11 +345,11 @@ impl Layer<'_, '_> {
             original,
             unit.span.clone(),
             None,
-            foreign,
+            (&unit.foreign, follow),
             repeats,
             |output| {
                 filter.encode(original, unit, &target, output);
-                let written = foreign.len() - output.foreign.len();
+                let written = unit.foreign.len() - output.foreign.len();
                 for span in &unit.foreign[written..] {
                     output.copy(span.clone());
                 }
@@ -532,6 +558,8 @@ pub struct Output<'e> {
     /// Parts of the original that are neither text nor code, and are written before the
     /// first code that comes after them.
     foreign: &'e [Range<usize>],
+    /// Where the first code begins that can come after them.
+    follow: usize,
     owners: HashMap<usize, Range<usize>>,
     /// The codes written so far, if the translation repeats any.
     seen: Option<HashSet<Range<usize>>>,
@@ -552,7 +580,8 @@ impl Output<'_> {
     pub fn push_code(&mut self, code: &Code<'_>) {
         match &code.span {
             Some(span) => {
-                while let Some((next, rest)) = self.foreign.split_first()
+                while span.start >= self.follow
+                    && let Some((next, rest)) = self.foreign.split_first()
                     && next.end <= span.start
                 {
                     self.copy(next.clone());
@@ -638,7 +667,7 @@ impl Edits {
         repeats: bool,
         write: impl FnOnce(&mut Output<'_>),
     ) {
-        self.add(original, span, None, &[], repeats, write);
+        self.add(original, span, None, (&[], 0), repeats, write);
     }
 
     /// Adds an edit that takes `moved`, a later part of the document, with it. That goes
@@ -651,7 +680,7 @@ impl Edits {
         repeats: bool,
         write: impl FnOnce(&mut Output<'_>),
     ) {
-        self.add(original, span, moved, &[], repeats, write);
+        self.add(original, span, moved, (&[], 0), repeats, write);
     }
 
     fn add(
@@ -659,7 +688,7 @@ impl Edits {
         original: &str,
         span: Range<usize>,
         moved: Option<Range<usize>>,
-        foreign: &[Range<usize>],
+        (foreign, follow): (&[Range<usize>], usize),
         repeats: bool,
         write: impl FnOnce(&mut Output<'_>),
     ) {
@@ -678,6 +707,7 @@ impl Edits {
             inside: &inside,
             written: &mut self.written,
             foreign,
+            follow,
             owners: HashMap::new(),
             seen: repeats.then(HashSet::new),
             repeated: &mut self.repeated,
@@ -772,6 +802,68 @@ impl Edits {
 fn same_content(a: &TextFragment<'_>, b: &TextFragment<'_>) -> bool {
     let place = |code: &Code<'_>| (code.offset, code.id, code.kind);
     a.text == b.text && a.codes.iter().map(place).eq(b.codes.iter().map(place))
+}
+
+/// Whether `target` has the [`TextUnit::outer_codes`] where the source has them, and nowhere
+/// else.
+fn keeps_outer_codes(unit: &TextUnit<'_>, target: &TextFragment<'_>) -> bool {
+    let (first, last) = unit.outer_codes;
+    if (first, last) == (0, 0) {
+        return true;
+    }
+    let (source, codes) = (&unit.source.codes, &target.codes);
+    // Without anything between them, all codes are outside.
+    let is_all = first + last > source.len();
+    if codes.len() < first.max(last) || (is_all && codes.len() != source.len()) {
+        return false;
+    }
+    let is_same = |a: &[Code<'_>], b: &[Code<'_>]| {
+        let spans = a.iter().map(|code| &code.span);
+        spans.eq(b.iter().map(|code| &code.span))
+    };
+    let (before, others) = codes.split_at(first);
+    let after = &codes[codes.len() - last..];
+    let (source_before, source_after) = (&source[..first], &source[source.len() - last..]);
+    if !is_same(before, source_before) || !is_same(after, source_after) {
+        return false;
+    }
+    let place = |code: &Code<'_>| code.span.as_ref().map(|span| span.start);
+    let start = source_before.last().and_then(place);
+    let end = source_after.first().and_then(place);
+    let is_inner = |code: &Code<'_>| {
+        let place = place(code);
+        place.is_none() || (place > start && (end.is_none() || place < end))
+    };
+    let is_blank = |text: &str| text.trim_matches([' ', '\t', '\r', '\n']).is_empty();
+    let start = before.last().map_or(0, |code| code.offset);
+    let end = after.first().map_or(target.text.len(), |code| code.offset);
+    let mut inner = others.iter().take(others.len().saturating_sub(last));
+    inner.all(is_inner) && is_blank(&target.text[..start]) && is_blank(&target.text[end..])
+}
+
+/// Leaves out what `characters` does not allow, and says whether there is nothing of it.
+fn with_characters(
+    mut text: TextFragment<'_>,
+    characters: Option<fn(char) -> bool>,
+) -> (TextFragment<'_>, bool) {
+    let Some(is_allowed) = characters.filter(|&characters| !text.text.chars().all(characters))
+    else {
+        return (text, true);
+    };
+    let mut kept = String::with_capacity(text.text.len());
+    let mut start = 0;
+    for code in &mut text.codes {
+        kept.extend(
+            text.text[start..code.offset]
+                .chars()
+                .filter(|&c| is_allowed(c)),
+        );
+        start = code.offset;
+        code.offset = kept.len();
+    }
+    kept.extend(text.text[start..].chars().filter(|&c| is_allowed(c)));
+    text.text = kept.into();
+    (text, false)
 }
 
 /// How the elements of a text contain each other.

@@ -273,7 +273,8 @@ pub enum Place {
 }
 
 /// Where a translation can have the codes of a unit. If one has them elsewhere, a merge
-/// writes all of them after the text, as they are in the source.
+/// writes all of them after the text, as they are in the source, except for the first of
+/// [`TextUnit::outer_codes`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CodeOrder {
     /// Anywhere.
@@ -303,6 +304,10 @@ pub struct TextUnit<'a> {
     /// the translation has other codes, all follow it.
     pub foreign: Vec<Range<usize>>,
     pub code_order: CodeOrder,
+    /// How many codes at the start and at the end of the source are not inside the root
+    /// element of the document, which can itself be a code. There is only whitespace around
+    /// them, and a translation has to have them in the same places.
+    pub outer_codes: (usize, usize),
     pub place: Place,
     /// Whether whitespace is part of the text rather than of the layout.
     pub preserve_whitespace: bool,
@@ -321,6 +326,7 @@ impl<'a> TextUnit<'a> {
             span,
             foreign: Vec::new(),
             code_order: CodeOrder::Free,
+            outer_codes: (0, 0),
             place: Place::Content,
             preserve_whitespace: true,
             meta: None,

@@ -246,6 +246,7 @@ impl<'f, 'a> Builder<'f, 'a> {
             None if !text.foreign.is_empty() && codes.iter().any(is_alone) => CodeOrder::Fixed,
             None => CodeOrder::Free,
         };
+        let outer_codes = tags.map_or((0, 0), |tags| tags.outer_codes(&text.source));
         (self.sink)(Event::TextUnit(TextUnit {
             id: ResourceId::text_unit(unit.number).within(self.section),
             name: unit.name,
@@ -255,6 +256,7 @@ impl<'f, 'a> Builder<'f, 'a> {
             span: text.span.unwrap_or(unit.start..unit.start),
             foreign: text.foreign,
             code_order,
+            outer_codes,
             place: unit.place,
             preserve_whitespace: unit.preserve_whitespace,
             meta: None,
@@ -279,6 +281,7 @@ impl<'f, 'a> Builder<'f, 'a> {
                 Some(_) => CodeOrder::Nested,
                 None => CodeOrder::Free,
             },
+            outer_codes: (0, 0),
             place: match attribute.quoted {
                 true => Place::Quoted,
                 false => Place::Unquoted,

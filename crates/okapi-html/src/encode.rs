@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::ops::Range;
 
 use okapi_core::{Code, CodeKind, FOUND_CODE_TYPE, Output, Part, Place, TextFragment, TextUnit};
 
@@ -33,19 +32,16 @@ pub fn encode(
         references: None,
         delimiter,
         line_break: None,
-        previous: '\0',
+        tail: Tail::default(),
     };
-    let mut sections = Sections::new(input, unit);
+    let mut sections = Sections::new(config, input, unit);
     for part in target.parts() {
         match part {
             Part::Text(run) if unit.place == Place::Verbatim || sections.depth > 0 => {
                 encoder.verbatim(run, output);
             }
             Part::Text(run) => encoder.text(run, output),
-            Part::Code(code) => {
-                encoder.previous = '\0';
-                sections.push_code(code, output);
-            }
+            Part::Code(code) => sections.push_code(code, &mut encoder.tail, output),
         }
     }
     if unit.place == Place::Unquoted {
@@ -55,67 +51,120 @@ pub fn encode(
 
 const SECTION_START: &str = "<![CDATA[";
 const SECTION_END: &str = "]]>";
+/// Between what would end a section together.
+const SECTION_BREAK: &str = "]]><![CDATA[";
+/// The same outside a section.
+const NO_SECTION: &str = "<![CDATA[]]>";
+
+/// The last characters that are written. Together with what follows they could be the end of
+/// a CDATA section, which text cannot have either.
+#[derive(Default)]
+struct Tail([char; 2]);
+
+impl Tail {
+    fn push(&mut self, text: &str) {
+        let mut last = text.chars().rev();
+        if let Some(c) = last.next() {
+            self.0 = [last.next().unwrap_or(self.0[1]), c];
+        }
+    }
+
+    fn ends_section_with(&self, next: &str) -> bool {
+        (self.0 == [']'; 2] && next.starts_with('>'))
+            || (self.0[1] == ']' && next.starts_with("]>"))
+    }
+}
 
 /// Follows a translation into CDATA sections and out of them.
 struct Sections<'e> {
     input: &'e str,
-    /// Where codes are that the source has inside a section, in order.
+    /// Where codes begin that the source has inside a section, in order.
     inside: Vec<usize>,
     /// How many sections the text is in, as a translation can put one into another.
     depth: usize,
+    place: Place,
+    /// Whether text cannot have the end of a section.
+    is_strict: bool,
 }
 
 impl<'e> Sections<'e> {
-    fn new(input: &'e str, unit: &TextUnit<'_>) -> Self {
+    fn new(config: &Config, input: &'e str, unit: &TextUnit<'_>) -> Self {
         let mut inside = Vec::new();
         let mut in_section = false;
         for code in &unit.source.codes {
-            let after = in_section_after(input, code, in_section);
-            if let (true, true, Some(span)) = (in_section, after, &code.span) {
+            if let (true, Some(span)) = (in_section, &code.span) {
                 inside.push(span.start);
             }
-            in_section = after;
+            in_section = in_section_after(input, code, in_section);
         }
         inside.sort_unstable();
         Self {
             input,
             inside,
             depth: 0,
+            place: unit.place,
+            is_strict: config.dialect == Dialect::Xml,
         }
     }
 
     /// Writes a code so that it means the same as in the source. A section that it cannot be
     /// in is interrupted.
-    fn push_code(&mut self, code: &Code<'_>, output: &mut Output<'_>) {
+    fn push_code(&mut self, code: &Code<'_>, tail: &mut Tail, output: &mut Output<'_>) {
         let is_open = self.depth > 0;
-        let is_inside = |span: &Range<usize>| self.inside.binary_search(&span.start).is_ok();
-        match (is_section_limit(code), &code.span) {
-            (true, _) if code.kind == CodeKind::Open => {
+        if is_section_limit(code) {
+            if code.kind == CodeKind::Open {
                 self.depth += 1;
                 output.push_str(if is_open { SECTION_END } else { "" });
                 output.push_code(code);
-            }
-            (true, _) if !is_open => {}
-            (true, _) => {
+            } else if is_open {
                 self.depth -= 1;
                 output.push_code(code);
                 output.push_str(if self.depth > 0 { SECTION_START } else { "" });
             }
-            (_, Some(span)) if code.code_type == FOUND_CODE_TYPE && !is_inside(span) => {
-                // It can have a whole section, or only one end of it.
-                output.push_code(code);
-                self.depth = in_section_after(self.input, code, is_open).into();
+            *tail = Tail::default();
+            return;
+        }
+        let Some(span) = &code.span else {
+            tail.push(&code.data);
+            return output.push_code(code);
+        };
+        let written = &self.input[span.clone()];
+        let starts_inside = self.inside.binary_search(&span.start).is_ok();
+        let is_separated = match (is_open, starts_inside) {
+            (true, false) => {
+                output.push_str(SECTION_END);
+                true
             }
-            (_, Some(span)) if is_open != is_inside(span) => {
-                let (before, after) = match is_open {
-                    true => (SECTION_END, SECTION_START),
-                    false => (SECTION_START, SECTION_END),
-                };
-                output.push_str(before);
-                output.push_code(code);
-                output.push_str(after);
+            (false, true) => {
+                output.push_str(SECTION_START);
+                true
             }
-            _ => output.push_code(code),
+            _ => false,
+        };
+        if !is_separated && tail.ends_section_with(written) {
+            match self.place {
+                _ if is_open => output.push_str(SECTION_BREAK),
+                Place::Verbatim => output.push_str(SECTION_BREAK),
+                Place::Content if self.is_strict => output.push_str(NO_SECTION),
+                _ => {}
+            }
+        }
+        output.push_code(code);
+        tail.push(written);
+        // What the code finder matches can have a whole section, or only one end of it.
+        let ends_inside = in_section_after(self.input, code, starts_inside);
+        match (starts_inside, ends_inside) {
+            (false, true) => self.depth = self.depth.max(1),
+            (true, false) => self.depth = self.depth.saturating_sub(1),
+            _ => {}
+        }
+        if ends_inside != (self.depth > 0) {
+            output.push_str(if ends_inside {
+                SECTION_END
+            } else {
+                SECTION_START
+            });
+            *tail = Tail::default();
         }
     }
 }
@@ -149,7 +198,7 @@ fn in_section_after(input: &str, code: &Code<'_>, mut in_section: bool) -> bool 
 }
 
 /// The text up to where a CDATA section ends, if it is in one, or else begins, and the rest.
-pub fn split_at_limit(text: &str, in_section: bool) -> Option<(&str, &str)> {
+fn split_at_limit(text: &str, in_section: bool) -> Option<(&str, &str)> {
     let limit = match in_section {
         true => SECTION_END,
         false => SECTION_START,
@@ -190,18 +239,20 @@ struct Encoder<'e> {
     delimiter: Option<u8>,
     /// How the document ends lines, once it is known.
     line_break: Option<&'static str>,
-    previous: char,
+    tail: Tail,
 }
 
 impl Encoder<'_> {
     fn text(&mut self, text: &str, output: &mut Output<'_>) {
         let config = self.config;
+        let mut previous = self.tail.0[1];
+        self.tail.push(text);
         let mut chars = text.char_indices().peekable();
         while let Some((at, c)) = chars.next() {
             if c == '\r' && matches!(chars.peek(), Some((_, '\n'))) {
                 continue;
             }
-            let previous = std::mem::replace(&mut self.previous, c);
+            let previous = std::mem::replace(&mut previous, c);
             let quoted = self.delimiter.is_some_and(|quote| quote as char == c);
             match c {
                 '<' => output.push_str("&lt;"),
@@ -251,6 +302,10 @@ impl Encoder<'_> {
 
     /// Text of a CDATA section, where only the end of the section is special.
     fn verbatim(&mut self, text: &str, output: &mut Output<'_>) {
+        if self.tail.ends_section_with(text) {
+            output.push_str(SECTION_BREAK);
+        }
+        self.tail.push(text);
         for (i, line) in text.replace("\r\n", "\n").split('\n').enumerate() {
             if i > 0 {
                 output.push_str(self.line_break());
@@ -325,6 +380,10 @@ impl<'a> References<'a> {
     }
 }
 
+pub fn is_xml_character(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..)
+}
+
 /// Whether XML itself knows a reference.
 fn is_predefined(name: &str) -> bool {
     let Some(number) = name.strip_prefix('#') else {
@@ -334,12 +393,11 @@ fn is_predefined(name: &str) -> bool {
         Some(digits) => (digits, 16),
         None => (number, 10),
     };
-    let is_allowed = |c| matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..);
     digits.chars().all(|c| c.is_digit(radix))
         && u32::from_str_radix(digits, radix)
             .ok()
             .and_then(char::from_u32)
-            .is_some_and(is_allowed)
+            .is_some_and(is_xml_character)
 }
 
 /// Text for a CDATA section, which cannot contain what ends it.
