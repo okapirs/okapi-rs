@@ -247,6 +247,10 @@ impl<'x, 'c> DocumentReader<'x, 'c> {
                     }
                 }
                 (name @ (b"trans-unit" | b"group" | b"bin-unit"), None) => {
+                    let namespace = self.xml.namespace_of(&tag);
+                    if namespace.is_some_and(|name| !name.starts_with(XLIFF_NAMESPACE)) {
+                        continue;
+                    }
                     let name = String::from_utf8_lossy(name);
                     return Err(self
                         .xml
