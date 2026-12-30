@@ -284,7 +284,8 @@ pub struct TextUnit<'a> {
     /// Where the encoded source text sits in the input.
     pub span: Range<usize>,
     /// Parts of `span`, in order, that belong neither to the text nor to a code.
-    /// When the text is replaced they follow it.
+    /// When the text is replaced, each stays between the same codes, after the text there. If
+    /// the translation has other codes, all follow it.
     pub foreign: Vec<Range<usize>>,
     pub place: Place,
     /// Whether whitespace is part of the text rather than of the layout.
@@ -341,13 +342,29 @@ impl Group<'_> {
 pub struct Subdocument<'a> {
     pub section: Section,
     pub name: Cow<'a, str>,
-    /// Where it sits in the outer document.
-    pub span: Range<usize>,
-    /// Parts of `span` that do not belong to it, in order.
-    pub foreign: Vec<Foreign>,
+    pub site: Site,
     /// Its content without the escapes of the outer document. The spans of its units
     /// are places in here.
     pub content: Cow<'a, str>,
+}
+
+/// Where a [`Subdocument`] sits in the outer document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Site {
+    pub place: Place,
+    pub span: Range<usize>,
+    /// Parts of `span` that do not belong to it, in order.
+    pub foreign: Vec<Foreign>,
+}
+
+impl Site {
+    pub const fn new(place: Place, span: Range<usize>) -> Self {
+        Self {
+            place,
+            span,
+            foreign: Vec::new(),
+        }
+    }
 }
 
 /// A part of the outer document in the middle of a [`Subdocument`].

@@ -1,14 +1,13 @@
 use std::fmt;
-use std::ops::Range;
 use std::sync::Arc;
 
 use okapi_core::{
-    Embedding, Escaper, Event, Filter, FilterError, Foreign, Output, Replacement, Section,
+    Embedding, Escaper, Event, Filter, FilterError, Output, Place, Replacement, Section, Site,
     TextFragment, TextUnit,
 };
 
 use crate::config::XmlConfig;
-use crate::embed::{self, Kind};
+use crate::embed;
 use crate::extract::{self, Subfilters};
 use crate::{declared_encoding, encode};
 
@@ -22,11 +21,15 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 /// numbers match the original with the same YAML configurations. As with
 /// [`HtmlFilter`](crate::HtmlFilter), a merge changes translated text only. Besides:
 ///
-/// - `&name;` for an entity that the document defines stays a reference. Okapi writes
-///   `&amp;name;`;
-/// - with `preserve_character_entities`, a merge does not escape the references again;
-/// - a unit or group inside a translated text stays in the document, where Okapi can write
-///   `-ERR:REF-NOT-FOUND-` or nothing;
+/// - `&name;` for an entity that the document defines stays a reference, also in a text
+///   that a subfilter reads. Okapi writes `&amp;name;`;
+/// - with `preserve_character_entities`, a merge does not escape the references again. An
+///   ampersand that does not begin one is escaped;
+/// - a unit or group inside a translated text stays in the document, between the same codes
+///   and after the text there. Okapi can write `-ERR:REF-NOT-FOUND-` or nothing. If such a
+///   text has an end of an element without the start or the other way round, its codes have
+///   to stay in order as well, or the merge reports
+///   [`MisplacedCodes`](okapi_core::IssueKind::MisplacedCodes);
 /// - tags in a text that a subfilter reads stay tags, and those written with references
 ///   stay text. Okapi escapes them all;
 /// - the subfilter sees such a tag as it is in the document, with a mark such as `[#$tu2]`
@@ -34,6 +37,11 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 ///   identifier or a language, Okapi leaves only `[#$dp1]` of the tag, as a part of the text;
 /// - with subfilters for both text and CDATA sections, their documents are counted together,
 ///   as Okapi can give two units one identifier.
+///
+/// If the document is well-formed, it still is after a merge, unless a translation loses or
+/// moves a code with only one of the tags of an element. That can be a match of the code
+/// finder, or a part of an inline element that is not to be translated and has CDATA
+/// sections.
 ///
 /// Another filter can read CDATA sections, or texts and attributes, see
 /// [`XmlStreamFilter::with_subfilters`].
@@ -95,11 +103,11 @@ impl fmt::Debug for XmlStreamFilter {
 }
 
 impl Embedding for XmlStreamFilter {
-    fn filter(&self, input: &str, span: &Range<usize>) -> &dyn Filter {
+    fn filter(&self, place: Place) -> &dyn Filter {
         let Subfilters { cdata, text } = self.subfilters();
-        let filter = match Kind::of(input, span) {
-            Kind::Cdata => cdata,
-            Kind::Text | Kind::Attribute(_) => text,
+        let filter = match place {
+            Place::Verbatim => cdata,
+            Place::Content | Place::Quoted | Place::Unquoted => text,
         };
         filter.unwrap_or(self)
     }
@@ -107,11 +115,11 @@ impl Embedding for XmlStreamFilter {
     fn replace(
         &self,
         input: &str,
-        span: Range<usize>,
-        foreign: &[Foreign],
-        edits: &[(Range<usize>, String)],
+        site: &Site,
+        content: &str,
+        edits: &[Replacement],
     ) -> Vec<Replacement> {
-        embed::replace(&self.config.rules, input, span, foreign, edits)
+        embed::replace(&self.config.rules, input, site, content, edits)
     }
 }
 

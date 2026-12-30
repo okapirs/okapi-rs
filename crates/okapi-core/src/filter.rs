@@ -3,7 +3,8 @@ use std::fmt;
 use std::ops::Range;
 
 use crate::{
-    Foreign, Group, Output, PatternError, Property, Section, Subdocument, TextFragment, TextUnit,
+    Group, Output, PatternError, Place, Property, Section, Site, Subdocument, TextFragment,
+    TextUnit,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,27 +100,38 @@ pub trait Filter {
 
 /// What a filter does with the documents inside its own.
 pub trait Embedding {
-    /// The filter that reads the one at `span` of `input`.
-    fn filter(&self, input: &str, span: &Range<usize>) -> &dyn Filter;
+    /// The filter that reads those in such a place.
+    fn filter(&self, place: Place) -> &dyn Filter;
 
-    /// Returns what to replace in `input` to make `edits` in the document at `span`. Those
-    /// are places in [`Subdocument::content`] with their new text, in order and without
-    /// overlaps, as are the places in `input` that this returns. They begin and end between
-    /// characters. `foreign` is [`Subdocument::foreign`].
+    /// Returns what to replace in `input` to make `edits` in the document at `site`, whose
+    /// [`Subdocument::content`] is `content`. The edits are for `content`, and the result
+    /// is for `input`. Both are in order, without overlaps, and begin and end between
+    /// characters.
     fn replace(
         &self,
         input: &str,
-        span: Range<usize>,
-        foreign: &[Foreign],
-        edits: &[(Range<usize>, String)],
+        site: &Site,
+        content: &str,
+        edits: &[Replacement],
     ) -> Vec<Replacement>;
 }
 
-/// A change in a document around another one, see [`Embedding::replace`].
+/// A change in a document that is inside another or around it, see [`Embedding::replace`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replacement {
     pub span: Range<usize>,
     pub content: Vec<ReplacementPart>,
+}
+
+impl Replacement {
+    /// What it writes, without any changes in the parts of `document` that it copies.
+    pub fn text(&self, document: &str) -> String {
+        let parts = self.content.iter().map(|part| match part {
+            ReplacementPart::Text(text) => text,
+            ReplacementPart::Copy(span) => &document[span.clone()],
+        });
+        parts.collect()
+    }
 }
 
 /// A part of what a [`Replacement`] writes.

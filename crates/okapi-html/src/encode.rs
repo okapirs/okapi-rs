@@ -1,6 +1,7 @@
 //! Writes translated text into HTML or XML.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use okapi_core::{CodeKind, Output, Part, Place, TextFragment, TextUnit};
 
@@ -28,6 +29,7 @@ pub fn encode(
         config,
         input,
         source: &input[unit.span.clone()],
+        references: None,
         delimiter,
         line_break: None,
         previous: '\0',
@@ -79,6 +81,8 @@ struct Encoder<'e> {
     input: &'e str,
     /// The text of the unit in the document.
     source: &'e str,
+    /// Those in `source`, once a text needs them.
+    references: Option<References<'e>>,
     /// The quote around the text.
     delimiter: Option<u8>,
     /// How the document ends lines, once it is known.
@@ -99,13 +103,7 @@ impl Encoder<'_> {
             match c {
                 '<' => output.push_str("&lt;"),
                 '>' if previous == ']' || config.escape_greater => output.push_str("&gt;"),
-                '&' if self.is_entity(&text[at..]) => output.push('&'),
-                // References in attributes are decoded in any case.
-                '&' if !config.keep_ampersands
-                    && (!config.preserve_references || self.delimiter.is_some()) =>
-                {
-                    output.push_str("&amp;");
-                }
+                '&' if !self.keeps(&text[at..]) => output.push_str("&amp;"),
                 '"' if quoted || config.quote_mode != QuoteMode::Unescaped => {
                     output.push_str("&quot;");
                 }
@@ -113,6 +111,7 @@ impl Encoder<'_> {
                 '\'' if quoted || config.quote_mode == QuoteMode::NumericSingle => {
                     output.push_str("&#39;");
                 }
+                '\r' if config.dialect == Dialect::Xml => output.push_str("&#13;"),
                 '\n' if config.escape_line_breaks => output.push_str("&#10;"),
                 '\n' => output.push_str(self.line_break()),
                 '\u{a0}' if config.escape_no_break_space => output.push_str("&#x00a0;"),
@@ -131,20 +130,20 @@ impl Encoder<'_> {
         }
     }
 
-    /// Whether `text` begins with an entity that an XML document defines itself. Such a
-    /// reference is text for the translator, but has to stay a reference.
-    fn is_entity(&self, text: &str) -> bool {
-        if self.config.dialect != Dialect::Xml {
-            return false;
+    /// Whether the ampersand that `text` begins with is written as it is.
+    fn keeps(&mut self, text: &str) -> bool {
+        let config = self.config;
+        // References in attributes are decoded in any case.
+        let preserve = config.preserve_references && self.delimiter.is_none();
+        if config.keep_ampersands || config.dialect != Dialect::Xml {
+            return config.keep_ampersands || preserve;
         }
-        let Some(length) = text[1..].find(|c| !is_name(c)) else {
-            return false;
-        };
-        let (reference, rest) = text.split_at(1 + length);
-        length > 0
-            && rest.starts_with(';')
-            && entities::character(&reference[1..]).is_none()
-            && self.source.contains(&text[..reference.len() + 1])
+        let source = self.source;
+        let references = || References::of(source);
+        reference(text).is_some_and(|name| {
+            let references = self.references.get_or_insert_with(references);
+            references.is_defined(name) || (preserve && references.is_valid(name))
+        })
     }
 
     /// Text of a CDATA section, where only the end of the section is special.
@@ -161,6 +160,52 @@ impl Encoder<'_> {
         let input = self.input;
         self.line_break.get_or_insert_with(|| line_break(input))
     }
+}
+
+/// The name in the reference that `text` begins with.
+pub fn reference(text: &str) -> Option<&str> {
+    let text = text.strip_prefix('&')?;
+    let is_name = |c| is_name(c) || c == '#';
+    let (name, rest) = text.split_at(text.find(|c| !is_name(c))?);
+    (!name.is_empty() && rest.starts_with(';')).then_some(name)
+}
+
+/// The references in a part of an XML document. A translation can have them as well.
+pub struct References<'a>(HashSet<&'a str>);
+
+impl<'a> References<'a> {
+    pub fn of(source: &'a str) -> Self {
+        let found = memchr::memchr_iter(b'&', source.as_bytes());
+        Self(found.filter_map(|at| reference(&source[at..])).collect())
+    }
+
+    /// Whether it is an entity that the document defines itself. Such a reference is text
+    /// for the translator, but has to stay a reference.
+    pub fn is_defined(&self, name: &str) -> bool {
+        !is_predefined(name) && entities::character(name).is_none() && self.0.contains(name)
+    }
+
+    /// Whether the document can have it without a definition that nobody has seen.
+    pub fn is_valid(&self, name: &str) -> bool {
+        is_predefined(name) || self.0.contains(name)
+    }
+}
+
+/// Whether XML itself knows a reference.
+fn is_predefined(name: &str) -> bool {
+    let Some(number) = name.strip_prefix('#') else {
+        return matches!(name, "amp" | "lt" | "gt" | "quot" | "apos");
+    };
+    let (digits, radix) = match number.strip_prefix('x') {
+        Some(digits) => (digits, 16),
+        None => (number, 10),
+    };
+    let is_allowed = |c| matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..);
+    digits.chars().all(|c| c.is_digit(radix))
+        && u32::from_str_radix(digits, radix)
+            .ok()
+            .and_then(char::from_u32)
+            .is_some_and(is_allowed)
 }
 
 /// Text for a CDATA section, which cannot contain what ends it.

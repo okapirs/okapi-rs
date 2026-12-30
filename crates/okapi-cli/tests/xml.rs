@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use okapi_core::{Encoding, Event, Filter, FilterError, MergeReport, decode, merge};
+use okapi_core::{Encoding, Event, Filter, FilterError, IssueKind, MergeReport, decode, merge};
 use okapi_html::{Config, HtmlFilter, Subfilter, XmlConfig, XmlStreamFilter};
 use okapi_xliff::{Options, extract, read};
 
@@ -212,7 +212,7 @@ fn what_is_inside_a_text_stays_there() {
 
     // A translator who removes the mark of a group does not remove the group.
     let changed = changed.replace("[#$sg1]", " ");
-    let expected = "<p>3 three <b title=\"four\" id=\"i\">5</b><list><p>two</p></list>\
+    let expected = "<p>3 three <list><p>two</p></list><b title=\"four\" id=\"i\">5</b>\
                     <![CDATA[six]]></p>";
     check(&filter, input, &[(unit, &changed)], expected);
 }
@@ -231,6 +231,145 @@ fn tags_and_escaped_tags_stay_what_they_are() {
         .replace("out<ept", "poza<ept");
     let (output, _) = merge(&filter, input, &read(&xliff).unwrap()).unwrap();
     assert_eq!(output, "<p>&lt;b&gt;w&lt;/b&gt; <b>poza</b></p>");
+}
+
+/// Whitespace before a document does not make it an attribute.
+#[test]
+fn documents_can_begin_after_whitespace() {
+    let both = "global_cdata_subfilter: okf_html\nglobal_pcdata_subfilter: okf_html";
+    let filter = simple(&format!("inlineCdata: true\n{both}"));
+    let input = "<p a=\"1\"> <![CDATA[one]]><list><p>ééé</p></list>two</p>";
+    let texts = [("one", "1"), ("ééé", "3"), ("two", "2")];
+    let expected = "<p a=\"1\"> <![CDATA[1]]><list><p>3</p></list>2</p>";
+    let (output, _) = translate(&filter, input, &texts[..2]);
+    assert_eq!(output, expected.replace('2', "two"));
+    let input = "<p a=\"1\"> <b/>one<list><p>x</p></list>two</p>";
+    let texts = [(
+        "<ph id=\"1\">&lt;b/></ph>one[#$sg1]two",
+        "<ph id=\"1\">&lt;b/></ph>1 &amp;[#$sg1]2",
+    )];
+    let expected = "<p a=\"1\"> <b/>1 &amp;amp;<list><p>x</p></list>2</p>";
+    check(&filter, input, &texts, expected);
+}
+
+/// A subfilter copies its codes, so it is known where each tag comes from.
+#[test]
+fn tags_can_move_and_change() {
+    let filter = simple("global_pcdata_subfilter: okf_html");
+    let pair = |id: u8, text: &str| {
+        format!("<bpt id=\"{id}\">&lt;b></bpt>{text}<ept id=\"{id}\">&lt;/b></ept>")
+    };
+    let input = "<p>&lt;b&gt;in&lt;/b&gt; <b>out</b></p>";
+    let source = format!("{} {}", pair(1, "in"), pair(2, "out"));
+    for (target, expected) in [
+        (
+            format!("{} {}", pair(2, "out"), pair(1, "in")),
+            "<p><b>out</b> &lt;b&gt;in&lt;/b&gt;</p>",
+        ),
+        (pair(2, "out"), "<p><b>out</b></p>"),
+        (
+            format!("&lt;b>1&lt;/b> {}", pair(1, "in")),
+            "<p>&amp;lt;b&gt;1&amp;lt;/b&gt; &lt;b&gt;in&lt;/b&gt;</p>",
+        ),
+    ] {
+        let (output, _) = translate(&filter, input, &[(&source, &target)]);
+        assert_eq!(output, expected);
+    }
+
+    // The subfilter puts quotes around the value, and the text direction into the tag.
+    let input = "<p>x <b title=tip>y</b> &lt;b title=tip&gt;z&lt;/b&gt;</p>";
+    let xliff = to_xliff(&filter, input, "x.xml", None);
+    let xliff = xliff.replace("tip</target>", "a b</target>");
+    let xliff = xliff.replace(">x <", ">X <");
+    let (output, _) = merge(&filter, input, &read(&xliff).unwrap()).unwrap();
+    let expected = "<p>X <b title=\"a b\">y</b> &lt;b title=\"a b\"&gt;z&lt;/b&gt;</p>";
+    assert_eq!(output, expected);
+
+    // What is new next to a tag is still text.
+    let input = "<p title='x'><b/></p>";
+    let texts = [("<ph id=\"1\">&lt;b/></ph>", "a &amp; &lt;<ph id=\"1\"/>>")];
+    let expected = "<p title='x'>a &amp;amp; &amp;lt;<b/>&gt;</p>";
+    let (output, _) = translate(&filter, input, &texts);
+    assert_eq!(output, expected);
+}
+
+/// The language of a tag that a subfilter reads as well.
+#[test]
+fn languages_change_in_the_outer_document() {
+    let filter = simple("global_pcdata_subfilter: okf_html");
+    let input = "<p>one <b xml:lang=\"en\">two</b></p>";
+    let xliff = to_xliff(&filter, input, "x.xml", None).replace("one", "1");
+    let (output, _) = merge(&filter, input, &read(&xliff).unwrap()).unwrap();
+    assert_eq!(output, "<p>1 <b xml:lang=\"pl\">two</b></p>");
+}
+
+#[test]
+fn text_that_looks_like_a_mark_is_text() {
+    let filter = simple("global_pcdata_subfilter: okf_html");
+    let input = "<p>See [#$sg1] here <list><p>x</p></list> end [#$sg1]</p>";
+    let texts = [(
+        "See [#$sg1] here [#$sg1] end [#$sg1]",
+        "Zob. [#$sg1] tu [#$sg1] koniec [#$sg1]",
+    )];
+    let expected = "<p>Zob. [#$sg1] tu <list><p>x</p></list> koniec [#$sg1]</p>";
+    check(&filter, input, &texts, expected);
+}
+
+#[test]
+fn references_stay_what_they_are_for_a_subfilter() {
+    let doctype = "<!DOCTYPE p [<!ENTITY co \"ACME\">]>";
+    let input = format!("{doctype}<p title=\"in &co; x\">By &co; &amp;amp; me <b>x</b></p>");
+    let filter = simple("global_pcdata_subfilter: okf_html");
+    let code = "<bpt id=\"1\">&lt;b></bpt>x<ept id=\"1\">&lt;/b></ept>";
+    let source = format!("By &amp;co; &amp; me {code}");
+    let target = format!("Od &amp;co; &amp; mnie {code}");
+    let texts = [("in &amp;co; x", "w &amp;co; y"), (&*source, &*target)];
+    let expected = input.replace("By", "Od").replace("me <", "mnie <");
+    check(
+        &filter,
+        &input,
+        &texts,
+        &expected.replace("in &co; x", "w &co; y"),
+    );
+
+    let filter = simple("preserve_character_entities: true\nglobal_pcdata_subfilter: okf_html");
+    let input = "<p>one &lt;i&gt; &amp; &#169; <b>x</b></p>";
+    let source = format!("one &lt;i> &amp; © {code}");
+    let target = format!("1 &lt;i> &amp; é {code}");
+    let expected = "<p>1 &lt;i&gt; &amp; é <b>x</b></p>";
+    check(&filter, input, &[(&source, &target)], expected);
+
+    // Without a subfilter the references are text, but an ampersand does not become one.
+    let filter = simple("preserve_character_entities: true");
+    let texts = [(
+        "a &amp;amp; b&amp;#13;",
+        "Tom & Jerry &amp;amp; &amp;eacute; &amp;#0;&#13;".replace(" & ", " &amp; "),
+    )];
+    let texts = texts.each_ref().map(|(from, to)| (*from, &**to));
+    let expected = "<p>Tom &amp; Jerry &amp; &amp;eacute; &amp;#0;&#13;</p>";
+    check(&filter, "<p>a &amp; b&#13;</p>", &texts, expected);
+}
+
+/// Text of an outer unit can go on inside a unit, after an element without a rule ended
+/// that. What is between stays between the same codes.
+#[test]
+fn text_around_other_units_does_not_break_elements() {
+    let filter = simple("");
+    let close = |id: u8| format!("<it id=\"{id}\" pos=\"close\">&lt;/b></it>");
+    let input = "<p>one <p>b<b><span>three</span></b></p></p>";
+    let xliff = to_xliff(&filter, input, "x.xml", None);
+    assert!(xliff.contains(&format!("one three{}", close(1))), "{xliff}");
+    let source = format!("one three{}", close(1));
+    let texts = [(&*source, &*source.replace("one", "1"))];
+    let expected = "<p>1 three<p>b<b><span></span></b></p></p>";
+    check(&filter, input, &texts, expected);
+
+    // It cannot go, as the element begins in another unit.
+    let (output, report) = translate(&filter, input, &[(&source, "1")]);
+    assert_eq!(output, expected.replace("1 three", "1"));
+    let issues: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
+    let expected = [&IssueKind::MissingCode(1), &IssueKind::MisplacedCodes];
+    assert_eq!(issues, expected);
 }
 
 #[test]
@@ -255,12 +394,13 @@ fn subfilters_must_be_known_and_plain() {
 /// Deep nesting and many parts must not take more than linear time.
 #[test]
 fn hostile_input_does_not_take_long() {
-    let filter = simple("global_cdata_subfilter: okf_html\nglobal_pcdata_subfilter: okf_html");
-    let repeat = |text: &str| format!("<p>{}</p>", text.repeat(20_000));
-    for input in [
-        "<p>".repeat(20_000),
-        "a<p>".repeat(20_000),
-        "<list>x".repeat(20_000),
+    let both = simple("global_cdata_subfilter: okf_html\nglobal_pcdata_subfilter: okf_html");
+    let none = simple("");
+    let repeat = |text: &str| format!("<p>{}</p>", text.repeat(5_000));
+    let inputs = [
+        "<p>".repeat(5_000),
+        "a<p>".repeat(5_000),
+        "<list>x".repeat(5_000),
         repeat("a<p>b</p>"),
         repeat("a<list>b</list>"),
         repeat("<b title='x' id='y'>"),
@@ -269,15 +409,28 @@ fn hostile_input_does_not_take_long() {
         repeat("&lt;b title='x'&gt;"),
         repeat("<!--"),
         repeat("[#$tu1"),
+        repeat("&aé;"),
+        (0..5_000).map(|i| format!("&a{i};")).collect::<String>() + "<p></p>",
+        format!(
+            "<p>{}</p>",
+            (0..5_000).map(|i| format!("&a{i};")).collect::<String>()
+        ),
+        repeat("<p>a<b><i>b</i></b></p>c<b/>"),
         repeat("[#$sg1]<list/>"),
         repeat("<li>a</li>&lt;p&gt;b"),
-    ] {
+    ];
+    let check = |filter: &XmlStreamFilter, input: &str| {
         let mut events = 0;
         let mut count = |_: Event<'_>| events += 1;
-        filter.extract(&input, &mut count).unwrap();
+        filter.extract(input, &mut count).unwrap();
         assert!(events > 0);
-        let xliff = to_xliff(&filter, &input, "x.xml", None);
+        let xliff = to_xliff(filter, input, "x.xml", None);
         let xliff = xliff.replace("</target>", "!</target>");
-        merge(&filter, &input, &read(&xliff).unwrap()).unwrap();
-    }
+        merge(filter, input, &read(&xliff).unwrap()).unwrap();
+    };
+    std::thread::scope(|scope| {
+        for filter in [&both, &none] {
+            scope.spawn(|| inputs.iter().for_each(|input| check(filter, input)));
+        }
+    });
 }

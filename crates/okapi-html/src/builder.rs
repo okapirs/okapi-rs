@@ -9,7 +9,8 @@ use std::ops::Range;
 
 use okapi_core::{
     Code, CodeFinder, CodeKind, Event, Filter, FilterError, Foreign, Group, Place, Property,
-    PropertyKind, ResourceId, Section, SectionParent, Subdocument, TextUnit, extract_subdocument,
+    PropertyKind, ResourceId, Section, SectionParent, Site, Subdocument, TextUnit,
+    extract_subdocument,
 };
 
 use crate::text::Draft;
@@ -82,21 +83,7 @@ pub struct UnitText<'a> {
     pub parent: SectionParent,
     /// The name of the unit, or else its type.
     pub name: Option<Cow<'a, str>>,
-    pub place: TextPlace,
-}
-
-/// Where a document inside this one is.
-pub struct TextPlace {
-    pub span: Range<usize>,
-    /// Parts of `span` that belong to something else.
-    pub foreign: Vec<Foreign>,
-}
-
-impl From<Range<usize>> for TextPlace {
-    fn from(span: Range<usize>) -> Self {
-        let foreign = Vec::new();
-        Self { span, foreign }
-    }
+    pub site: Site,
 }
 
 /// An attribute that is a text unit of its own.
@@ -436,9 +423,13 @@ impl<'f, 'a> Builder<'f, 'a> {
         let text = UnitText {
             parent: SectionParent::TextUnit(unit.number),
             name: name.or(unit.unit_type.take()),
-            place: match unit.draft.span() {
-                Some((span, foreign)) => TextPlace { span, foreign },
-                None => (unit.start..unit.start).into(),
+            site: match unit.draft.span() {
+                Some((span, foreign)) => Site {
+                    place: unit.place,
+                    span,
+                    foreign,
+                },
+                None => Site::new(unit.place, unit.start..unit.start),
             },
         };
         self.discard_unit();
@@ -449,7 +440,7 @@ impl<'f, 'a> Builder<'f, 'a> {
         &mut self,
         filter: &dyn Filter,
         (parent, name): (SectionParent, Option<Cow<'a, str>>),
-        place: TextPlace,
+        site: Site,
         content: Cow<'a, str>,
     ) -> Result<(), FilterError> {
         self.sections += 1;
@@ -457,8 +448,7 @@ impl<'f, 'a> Builder<'f, 'a> {
             section: Section::new(parent, self.sections),
             // Without a name it gets the identifier of the outer document.
             name: name.unwrap_or("sd1".into()),
-            span: place.span,
-            foreign: place.foreign,
+            site,
             content,
         };
         extract_subdocument(filter, document, self.sink)

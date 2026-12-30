@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use okapi_core::{
     Event, Filter, FilterError, Group, Note, Pattern, Place, ResourceId, Section, SectionParent,
-    Subdocument, TextUnit, UnitMeta, extract_subdocument,
+    Site, Subdocument, TextUnit, UnitMeta, extract_subdocument,
 };
 
 use crate::config::{Config, Rules};
@@ -253,8 +253,7 @@ impl<'a> Extractor<'_, 'a> {
         let document = Subdocument {
             section,
             name,
-            span: value.offset..value.offset + value.raw.len(),
-            foreign: Vec::new(),
+            site: Site::new(Place::Quoted, value.offset..value.offset + value.raw.len()),
             content: text::decode_all(value.raw),
         };
         let mut each = |mut event: Event<'a>| {

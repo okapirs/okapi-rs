@@ -8,9 +8,10 @@ use std::ops::Range;
 
 use okapi_core::{
     CodeKind, Event, Filter, FilterError, Place, PropertyKind, ResourceId, Section, SectionParent,
+    Site,
 };
 
-use crate::builder::{AttributeUnit, Builder, TextPlace};
+use crate::builder::{AttributeUnit, Builder};
 use crate::config::{AttributeAction, AttributeRule, Condition, Config, Dialect, ElementRule};
 use crate::parser::{Attribute, Parser, Tag, TagKind, Token, is_whitespace};
 use crate::rules::{Kinds, Rule, RuleKind, State};
@@ -630,7 +631,11 @@ impl<'f, 'a> Extractor<'f, 'a> {
                     self.builder.end_part();
                     let parent = self.builder.parent();
                     let content = decode(&input[value.clone()]);
-                    self.embed(filter, parent, value.into(), content);
+                    let place = match attribute.quoted {
+                        true => Place::Quoted,
+                        false => Place::Unquoted,
+                    };
+                    self.embed(filter, parent, Site::new(place, value), content);
                     self.builder.add_to_part();
                 }
                 Some(AttributeAction::Localize)
@@ -649,10 +654,10 @@ impl<'f, 'a> Extractor<'f, 'a> {
         &mut self,
         filter: &dyn Filter,
         parent: (SectionParent, Option<Cow<'a, str>>),
-        place: TextPlace,
+        site: Site,
         content: Cow<'a, str>,
     ) {
-        if let Err(error) = self.builder.subdocument(filter, parent, place, content) {
+        if let Err(error) = self.builder.subdocument(filter, parent, site, content) {
             self.error.get_or_insert(error);
         }
     }
@@ -757,8 +762,8 @@ impl<'f, 'a> Extractor<'f, 'a> {
                     self.builder.end_part();
                 } else if let Some(filter) = self.subfilters.text {
                     if let Some(text) = self.builder.take_unit() {
-                        let content = embed::content(self.config, self.input, &text.place);
-                        self.embed(filter, (text.parent, text.name), text.place, content);
+                        let content = embed::content(self.config, self.input, &text.site);
+                        self.embed(filter, (text.parent, text.name), text.site, content);
                     }
                     self.builder.add_to_part();
                 } else if self.builder.has_content(self.state.preserves_whitespace()) {
@@ -813,7 +818,8 @@ impl<'f, 'a> Extractor<'f, 'a> {
         } else if let Some(filter) = self.subfilters.cdata {
             let parent = self.builder.parent();
             let text = Cow::Borrowed(&self.input[content.clone()]);
-            self.embed(filter, parent, content.into(), text);
+            let site = Site::new(Place::Verbatim, content);
+            self.embed(filter, parent, site, text);
             self.builder.add_to_part();
         } else if self.config.inline_cdata {
             if !self.builder.in_unit() {

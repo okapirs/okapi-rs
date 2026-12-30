@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use crate::language::{is_right_to_left, same_language};
 use crate::{
-    Code, Event, Filter, FilterError, Foreign, Property, PropertyKind, Replacement,
-    ReplacementPart, ResourceId, Subdocument, TextFragment, TextUnit,
+    Code, CodeKind, Event, Filter, FilterError, Place, Property, PropertyKind, Replacement,
+    ReplacementPart, ResourceId, Site, Subdocument, TextFragment, TextUnit,
 };
 
 /// How much repeated codes may add to a document, if ten times its size is less. Codes
@@ -46,7 +46,8 @@ pub enum IssueKind {
     /// The translation repeats an inline code.
     RepeatedCode(u32),
     /// The document does not allow the inline codes where the translation has them. They
-    /// are written where the source has them, after or before the whole text.
+    /// are written where the source has them, after or before the whole text. An example is
+    /// the end of an element that began in a unit inside this one.
     MisplacedCodes,
     /// The document cannot hold some characters of the translation, such as control
     /// characters. They are left out.
@@ -128,8 +129,7 @@ pub fn merge(
         outer: Vec::new(),
         inner: Layer {
             filter,
-            span: 0..original.len(),
-            foreign: Vec::new(),
+            site: Site::new(Place::Content, 0..original.len()),
             original: original.into(),
             edits,
         },
@@ -139,7 +139,8 @@ pub fn merge(
     filter.extract(original, &mut |event| match event {
         Event::TextUnit(unit) => {
             if let Some((target, repeats)) = translations.target_of(&unit, &mut report) {
-                layers.inner.replace_unit(&unit, &target, repeats);
+                let issues = &mut report.issues;
+                layers.inner.replace_unit(&unit, target, repeats, issues);
             }
         }
         Event::Property(property) => {
@@ -180,9 +181,7 @@ struct Layers<'f, 'a> {
 struct Layer<'f, 'a> {
     filter: &'f dyn Filter,
     /// Where the document is in the one around it.
-    span: Range<usize>,
-    /// Parts of `span` that do not belong to it.
-    foreign: Vec<Foreign>,
+    site: Site,
     original: Cow<'a, str>,
     edits: Edits,
 }
@@ -195,7 +194,7 @@ impl<'a> Layers<'_, 'a> {
             self.unreadable = Some(outer.filter.id());
         }
         let filter = embedding.map_or(outer.filter, |embedding| {
-            embedding.filter(&outer.original, &document.span)
+            embedding.filter(document.site.place)
         });
         let edits = Edits {
             written: Written::default(),
@@ -204,8 +203,7 @@ impl<'a> Layers<'_, 'a> {
         };
         let inner = Layer {
             filter,
-            span: document.span,
-            foreign: document.foreign,
+            site: document.site,
             original: document.content,
             edits,
         };
@@ -227,12 +225,10 @@ impl<'a> Layers<'_, 'a> {
         if edits.repeated > edits.max_repeated {
             return;
         }
-        let changes = inner.edits.into_list();
+        let changes = inner.edits.into_replacements();
         if let (Some(embedding), false) = (filter.embedding(), changes.is_empty()) {
-            let foreign = &inner.foreign;
-            for Replacement { span, content } in
-                embedding.replace(original, inner.span, foreign, &changes)
-            {
+            let changes = embedding.replace(original, &inner.site, &inner.original, &changes);
+            for Replacement { span, content } in changes {
                 edits.replace(original, span, true, |output| {
                     for part in content {
                         match part {
@@ -247,19 +243,60 @@ impl<'a> Layers<'_, 'a> {
 }
 
 impl Layer<'_, '_> {
-    fn replace_unit(&mut self, unit: &TextUnit<'_>, target: &TextFragment<'_>, repeats: bool) {
+    fn replace_unit<'t>(
+        &mut self,
+        unit: &'t TextUnit<'_>,
+        mut target: TextFragment<'t>,
+        repeats: bool,
+        issues: &mut Vec<MergeIssue>,
+    ) {
+        let source = &unit.source;
+        let places = |text: &TextFragment<'_>| {
+            let codes = text.codes.iter();
+            codes.map(|code| code.span.clone()).collect::<Vec<_>>()
+        };
+        let mut foreign = &*unit.foreign;
+        if !foreign.is_empty() && places(source) != places(&target) {
+            // As long as each tag has its partner in the text, the foreign parts have theirs
+            // as well, and can be after it. Otherwise all have to stay in order.
+            let has_partner = |code: &Code<'_>| code.paired || code.kind == CodeKind::Placeholder;
+            if source.codes.iter().all(has_partner) {
+                foreign = &[];
+            } else {
+                let after = target.text.len();
+                let codes = source.codes.iter().map(Code::borrowed);
+                target.codes = codes
+                    .map(|code| Code {
+                        offset: after,
+                        ..code
+                    })
+                    .collect();
+                issues.push(MergeIssue {
+                    unit: unit.id.clone(),
+                    kind: IssueKind::MisplacedCodes,
+                });
+            }
+        }
         let Self {
             filter,
             original,
             edits,
             ..
         } = self;
-        edits.replace(original, unit.span.clone(), repeats, |output| {
-            filter.encode(original, unit, target, output);
-            for span in &unit.foreign {
-                output.copy(span.clone());
-            }
-        });
+        edits.add(
+            original,
+            unit.span.clone(),
+            None,
+            foreign,
+            repeats,
+            |output| {
+                filter.encode(original, unit, &target, output);
+                let written = foreign.len() - output.foreign.len();
+                for span in &unit.foreign[written..] {
+                    output.copy(span.clone());
+                }
+            },
+        );
     }
 }
 
@@ -314,6 +351,15 @@ struct Edit {
 struct Written {
     text: String,
     insertions: Vec<Insertion>,
+    /// Which parts of `text` are of the original.
+    copies: Vec<Copied>,
+}
+
+struct Copied {
+    /// Where it begins in [`Written::text`].
+    at: usize,
+    /// Where it is in the original.
+    span: Range<usize>,
 }
 
 impl Written {
@@ -356,35 +402,92 @@ impl Written {
                     continue;
                 }
             }
-            self.text.push_str(&original[copied..place]);
+            self.copy(original, copied..place);
             self.insertions.push(Insertion {
                 at: self.text.len(),
                 content: edit.content.clone(),
             });
             copied = edit.span.end;
         }
-        self.text.push_str(&original[copied..span.end]);
+        self.copy(original, copied..span.end);
+    }
+
+    fn copy(&mut self, original: &str, span: Range<usize>) {
+        if !span.is_empty() {
+            let at = self.text.len();
+            self.text.push_str(&original[span.clone()]);
+            self.copies.push(Copied { at, span });
+        }
+    }
+
+    /// Forgets what was written since `start`.
+    fn truncate(&mut self, start: (usize, usize)) {
+        self.text.truncate(start.0);
+        self.insertions.truncate(start.1);
+        while self.copies.pop_if(|copy| copy.at >= start.0).is_some() {}
     }
 
     /// The text of `content` with everything inserted.
     fn assemble(&self, content: Content, capacity: usize) -> String {
         let mut output = String::with_capacity(capacity);
+        self.walk(content, |span| output.push_str(&self.text[span]));
+        output
+    }
+
+    /// The same, but says which parts are of the original.
+    fn parts(&self, content: Content) -> Vec<ReplacementPart> {
+        let mut parts = Vec::new();
+        self.walk(content, |span| {
+            let mut start = span.start;
+            let first = self.copies.partition_point(|copy| copy.at < start);
+            let copies = self.copies[first..].iter();
+            for copy in copies.take_while(|copy| copy.at < span.end) {
+                push_part(
+                    &mut parts,
+                    ReplacementPart::Text(self.text[start..copy.at].into()),
+                );
+                push_part(&mut parts, ReplacementPart::Copy(copy.span.clone()));
+                start = copy.at + copy.span.len();
+            }
+            push_part(
+                &mut parts,
+                ReplacementPart::Text(self.text[start..span.end].into()),
+            );
+        });
+        parts
+    }
+
+    /// Calls `each` with every part of the text of `content`, in order.
+    fn walk(&self, content: Content, mut each: impl FnMut(Range<usize>)) {
         let mut open = vec![content];
         while let Some(content) = open.last_mut() {
             match content.insertions.next() {
                 Some(index) => {
                     let insertion = &self.insertions[index];
-                    output.push_str(&self.text[content.text.start..insertion.at]);
+                    each(content.text.start..insertion.at);
                     content.text.start = insertion.at;
                     open.push(insertion.content.clone());
                 }
                 None => {
-                    output.push_str(&self.text[content.text.clone()]);
+                    each(content.text.clone());
                     open.pop();
                 }
             }
         }
-        output
+    }
+}
+
+/// Appends `part` to `parts`, as a part of the last one if possible.
+fn push_part(parts: &mut Vec<ReplacementPart>, part: ReplacementPart) {
+    match (parts.last_mut(), part) {
+        (_, ReplacementPart::Text(text)) if text.is_empty() => {}
+        (Some(ReplacementPart::Text(last)), ReplacementPart::Text(text)) => last.push_str(&text),
+        (Some(ReplacementPart::Copy(last)), ReplacementPart::Copy(span))
+            if last.end == span.start =>
+        {
+            last.end = span.end;
+        }
+        (_, part) => parts.push(part),
     }
 }
 
@@ -394,6 +497,9 @@ pub struct Output<'e> {
     /// The edits inside the unit.
     inside: &'e [Edit],
     written: &'e mut Written,
+    /// Parts of the original that are neither text nor code, and are written before the
+    /// first code that comes after them.
+    foreign: &'e [Range<usize>],
     owners: HashMap<usize, Range<usize>>,
     /// The codes written so far, if the translation repeats any.
     seen: Option<HashSet<Range<usize>>>,
@@ -413,7 +519,15 @@ impl Output<'_> {
     /// Writes a code as it is in the document, apart from translations inside it.
     pub fn push_code(&mut self, code: &Code<'_>) {
         match &code.span {
-            Some(span) => self.push_span(span.clone()),
+            Some(span) => {
+                while let Some((next, rest)) = self.foreign.split_first()
+                    && next.end <= span.start
+                {
+                    self.copy(next.clone());
+                    self.foreign = rest;
+                }
+                self.push_span(span.clone());
+            }
             None => self.push_str(&code.data),
         }
     }
@@ -449,9 +563,11 @@ impl Output<'_> {
         }
         let content = self.written.since(start);
         let text = self.written.assemble(content, 0);
-        self.written.text.truncate(start.0);
-        self.written.insertions.truncate(start.1);
-        self.push_str(&change(&text));
+        let changed = change(&text);
+        if changed != text {
+            self.written.truncate(start);
+            self.push_str(&changed);
+        }
     }
 }
 
@@ -490,7 +606,7 @@ impl Edits {
         repeats: bool,
         write: impl FnOnce(&mut Output<'_>),
     ) {
-        self.replace_with(original, span, None, repeats, write);
+        self.add(original, span, None, &[], repeats, write);
     }
 
     /// Adds an edit that takes `moved`, a later part of the document, with it. That goes
@@ -500,6 +616,18 @@ impl Edits {
         original: &str,
         span: Range<usize>,
         moved: Option<Range<usize>>,
+        repeats: bool,
+        write: impl FnOnce(&mut Output<'_>),
+    ) {
+        self.add(original, span, moved, &[], repeats, write);
+    }
+
+    fn add(
+        &mut self,
+        original: &str,
+        span: Range<usize>,
+        moved: Option<Range<usize>>,
+        foreign: &[Range<usize>],
         repeats: bool,
         write: impl FnOnce(&mut Output<'_>),
     ) {
@@ -517,6 +645,7 @@ impl Edits {
             original,
             inside: &inside,
             written: &mut self.written,
+            foreign,
             owners: HashMap::new(),
             seen: repeats.then(HashSet::new),
             repeated: &mut self.repeated,
@@ -567,13 +696,13 @@ impl Edits {
         self.max_repeated.saturating_sub(self.planned)
     }
 
-    /// Each edit with its text, in order.
-    fn into_list(self) -> Vec<(Range<usize>, String)> {
+    /// Each edit with what it writes, in order.
+    fn into_replacements(self) -> Vec<Replacement> {
         let edits = self.list.into_iter();
         edits
-            .map(|((start, end), content)| {
-                let size = content.size.min(self.max_repeated);
-                (start..end, self.written.assemble(content, size))
+            .map(|((start, end), content)| Replacement {
+                span: start..end,
+                content: self.written.parts(content),
             })
             .collect()
     }

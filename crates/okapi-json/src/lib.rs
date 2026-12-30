@@ -31,12 +31,11 @@ mod text;
 pub use config::Config;
 
 use std::fmt;
-use std::ops::Range;
 use std::sync::Arc;
 
 use okapi_core::{
-    Embedding, Escaper, Event, FOUND_CODE_TYPE, Filter, FilterError, Foreign, Output, Part,
-    Replacement, ReplacementPart, TextFragment, TextUnit,
+    Embedding, Escaper, Event, FOUND_CODE_TYPE, Filter, FilterError, Output, Part, Place,
+    Replacement, ReplacementPart, Site, TextFragment, TextUnit,
 };
 
 use config::Rules;
@@ -99,7 +98,7 @@ impl fmt::Debug for JsonFilter {
 }
 
 impl Embedding for JsonFilter {
-    fn filter(&self, _input: &str, _span: &Range<usize>) -> &dyn Filter {
+    fn filter(&self, _: Place) -> &dyn Filter {
         match &self.subfilter {
             Some(filter) => &**filter,
             None => self,
@@ -109,13 +108,18 @@ impl Embedding for JsonFilter {
     fn replace(
         &self,
         input: &str,
-        span: Range<usize>,
-        _: &[Foreign],
-        edits: &[(Range<usize>, String)],
+        site: &Site,
+        content: &str,
+        edits: &[Replacement],
     ) -> Vec<Replacement> {
+        let span = site.span.clone();
+        let edits = edits.iter();
+        let edits: Vec<_> = edits
+            .map(|edit| (edit.span.clone(), edit.text(content)))
+            .collect();
         let quote = input.as_bytes()[span.start - 1];
         let escape_slashes = self.config.escape_forward_slashes;
-        let value = text::replace(&input[span.clone()], quote, escape_slashes, edits);
+        let value = text::replace(&input[span.clone()], quote, escape_slashes, &edits);
         let content = vec![ReplacementPart::Text(value)];
         vec![Replacement { span, content }]
     }

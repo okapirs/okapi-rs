@@ -32,12 +32,12 @@ puts the translation back without touching anything else.
 
 ## Time saved
 
-Extracting and merging 1,000 files each of JSON, HTML, DOCX, XLSX and PPTX takes Okapi **5 minutes
-and 44 seconds** and okapi-rs **51 seconds**. That is about a seventh of the time.
+Extracting and merging 1,000 files each of JSON, HTML, DITA, DOCX, XLSX and PPTX takes Okapi
+**6 minutes and 17 seconds** and okapi-rs **56 seconds**. That is about a seventh of the time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-  <img src="assets/speed-light.svg" width="800" alt="Seconds to process 1,000 files of 25 KB, Okapi and okapi-rs. JSON extract: 7.7 and 0.3. JSON merge: 17.4 and 2.5. HTML extract: 19.6 and 1.3. HTML merge: 31.4 and 3.6. DOCX extract: 38.8 and 3.4. DOCX merge: 70.5 and 14.3. XLSX extract: 28.9 and 3.2. XLSX merge: 65.2 and 12.2. PPTX extract: 22.4 and 2.8. PPTX merge: 41.8 and 7.9.">
+  <img src="assets/speed-light.svg" width="800" alt="Seconds to process 1,000 files of 25 KB, Okapi and okapi-rs. JSON extract: 7.7 and 0.3. JSON merge: 17.4 and 2.5. HTML extract: 19.6 and 1.3. HTML merge: 31.4 and 3.6. DITA extract: 11.6 and 0.9. DITA merge: 22.0 and 3.5. DOCX extract: 38.8 and 3.4. DOCX merge: 70.5 and 14.3. XLSX extract: 28.9 and 3.2. XLSX merge: 65.2 and 12.2. PPTX extract: 22.4 and 2.8. PPTX merge: 41.8 and 7.9.">
 </picture>
 
 | | Okapi | okapi-rs | Time saved | |
@@ -192,8 +192,9 @@ Tikal does not: told the encoding with `-ie`, it gives the same XLIFF for these 
 All of the 1,700 different XML and DITA files there give the same XLIFF in the four
 configurations tried with each of them, and so does a sample of 113 in all others, but for two files
 on which a pattern in one configuration never ends in Okapi. The merged strings are the same too,
-except where Okapi loses text that is inside another text, or whitespace that `xml:space` asks to
-keep. Of 90 random files, valid and broken, every merged one says what the translation does from
+except where Okapi loses text that is inside another text, tears an element apart that is, or loses
+whitespace that `xml:space` asks to keep. All 113 are still well-formed from okapi-rs and say what
+the translation does, in every configuration that Okapi can finish. Of 90 random files, valid and broken, every merged one says what the translation does from
 okapi-rs, and 40 from Okapi.
 
 Of the 592 different DOCX files there that Tikal can read, 590 give the same XLIFF in every
@@ -226,7 +227,7 @@ A merge is where the two differ most. Okapi rebuilds the document, which collaps
 whitespace, adds quotes and a `<meta>` tag, and can move or drop badly nested tags.
 okapi-rs copies everything but the translated text and the language from the input. What
 lies inside a text without being part of it ends up after that text once the text has been
-translated: a CDATA section, a declaration such as `<!ENTITY>`, and for XHTML a block
+translated, or before the next inline code: a CDATA section, a declaration such as `<!ENTITY>`, and for XHTML a block
 inside inline text (`one <b>two <address>x</address> three</b>`). In DOCX, tracked changes
 are accepted in the paragraphs that are translated. In XLSX, the names of table columns
 change with their headers, also in formulas, as Excel would not open the file otherwise. If the

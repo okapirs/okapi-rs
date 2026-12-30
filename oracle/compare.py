@@ -2,6 +2,7 @@
 
 import difflib
 import hashlib
+import html
 import os
 import re
 import shutil
@@ -9,6 +10,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from xml.parsers import expat
 
 port, classpath, okapi, corpus, format, configs, work = sys.argv[1:]
 okapi, corpus, configs, work = Path(okapi), Path(corpus), Path(configs), Path(work) / format
@@ -62,7 +64,16 @@ def tikal(*arguments, cwd):
     try:
         subprocess.run(command, cwd=cwd, capture_output=True, timeout=PATIENCE)
     except subprocess.TimeoutExpired:
-        pass
+        return False
+    return True
+
+
+def build_of_okapi():
+    """Which files Okapi consists of. Another build can write something else."""
+    parts = [Path(part) for part in classpath.split(os.pathsep)]
+    found = [file for part in parts for file in (sorted(part.rglob("*")) if part.is_dir() else [part])]
+    stats = [(str(file), file.stat()) for file in found if file.is_file()]
+    return repr([(name, stat.st_size, stat.st_mtime_ns) for name, stat in stats]).encode()
 
 
 def rust(*arguments, cwd):
@@ -114,13 +125,27 @@ def batches(names):
     return [names[i : i + BATCH] for i in range(0, len(names), BATCH)]
 
 
+def slow(path):
+    """Notes that Tikal did not finish `path`, which says nothing about the file itself."""
+    return path.with_name(f"{path.name}.slow")
+
+
 def tikal_each(command, names, result, options, directory):
     """Works on some files, going on after the ones that make Tikal stop."""
     while names:
-        tikal(command, *names, *options, cwd=directory)
+        is_done = tikal(command, *names, *options, cwd=directory)
         done = [(directory / result(name)).exists() for name in names]
         # The file Tikal stopped at may have been started, so the next one tells.
         stopped = done.index(False) if False in done else len(names)
+        if not is_done:
+            # It can have been the turn of the file before that, or just too many files.
+            for name in names[max(stopped - 1, 0) : stopped + 1]:
+                output = directory / result(name)
+                output.unlink(missing_ok=True)
+                if not tikal(command, name, *options, cwd=directory):
+                    output.unlink(missing_ok=True)
+                    slow(output).touch()
+            stopped += 1
         names = names[max(stopped, 1) :]
 
 
@@ -169,16 +194,39 @@ def texts(xliff, element):
     return [text for text in plain if text.strip()]
 
 
+def is_well_formed(path):
+    try:
+        expat.ParserCreate().Parse(path.read_bytes(), True)
+    except expat.ExpatError:
+        return False
+    return True
+
+
+def words(xliff, element):
+    """The texts of all units in any order, without codes, marks, escapes and whitespace."""
+    result = []
+    for text in re.findall(rf"<{element}\b[^>]*>(.*?)</{element}>", xliff, flags=re.S):
+        text = re.sub(r"<(bpt|ept|ph|it)\b.*?</\1>", "", text, flags=re.S)
+        # Those of XLIFF, of XML, and of a document inside it.
+        for _ in range(4):
+            text = html.unescape(text)
+        result.append("".join(re.sub(r"\[#\$\w+\]", "", text).split()))
+    return sorted(filter(None, result))
+
+
 class Comparison:
     def __init__(self, config):
         self.title = config.name if config else "default configuration"
-        name = config.stem if config else "default"
+        # One of Okapi's configurations is called "default".
+        name = config.stem if config else "none"
         self.directory = work / name
         self.theirs, self.ours = self.directory / "okapi", self.directory / "rust"
         self.names = [f"{i:04}.{format}" for i in range(len(files))]
         # Written when Okapi is done, and names all that its results depend on.
         self.done = self.directory / "done"
-        inputs = [path.read_bytes() for path in [*files, *([config] if config else [])]]
+        others = [*configs.glob("*.fprm"), *XML_TESTS.glob("okf_html@*.fprm")]
+        inputs = [path.read_bytes() for path in [*files, *([config] if config else []), *sorted(others)]]
+        inputs.append(BUILD)
         self.key = hashlib.sha256(b"".join(hashlib.sha256(data).digest() for data in inputs)).hexdigest()
         self.reused = REUSE and self.done.exists() and read(self.done) == self.key
         shutil.rmtree(self.ours if self.reused else self.directory, ignore_errors=True)
@@ -194,7 +242,7 @@ class Comparison:
             copy = self.theirs / f"{filter_id}.fprm"
             shutil.copy(config, copy)
             self.option = ["-c", str(copy)]
-        for other in [*configs.glob("*.fprm"), *XML_TESTS.glob("okf_html@*.fprm")]:
+        for other in others:
             # A configuration can name another one as its subfilter.
             shutil.copy(other, self.theirs)
         self.subfilter = config if config and re.search(r"(?m)^(subfilter=|global_)", read(config)) else None
@@ -223,9 +271,10 @@ class Comparison:
         accepted = [r.returncode == 0 for r in self.results]
         self.good = [name for name, good in zip(self.names, accepted) if good]
         rest = [name for name, good in zip(self.names, accepted) if not good]
-        if self.reused:
-            return []
         groups = [*batches(self.good), *([name] for name in rest)]
+        if self.reused:
+            # The computer may have been busy the last time.
+            groups = [[name] for name in self.names if self.is_slow(f"{name}.xlf")]
         return [jobs.submit(tikal_extract, group, self.options, self.theirs) for group in groups]
 
     def compare_xliff(self):
@@ -233,6 +282,10 @@ class Comparison:
             theirs = self.extracted(name)
             # A failed run can leave the start of a file behind.
             accepted = theirs.exists() and "</xliff>" in read(theirs)
+            if not accepted and slow(self.theirs / f"{name}.xlf").exists():
+                self.count("too slow in Okapi")
+                self.lines.append(f"  Okapi takes too long for {file.name} ({name})")
+                continue
             if result.returncode or not accepted:
                 both = result.returncode and not accepted
                 who = "both" if both else "the port" if result.returncode else "Okapi"
@@ -265,8 +318,16 @@ class Comparison:
                 write(side / f"{name}.xlf", pseudo_translate(text))
         # The port may have rejected a file at the time.
         merged = {name for name in self.mergeable if (self.theirs / merged_name(name)).exists()}
+        merged -= {name for name in self.mergeable if self.is_slow(merged_name(name))}
         groups = batches([name for name in self.mergeable if not (self.reused and name in merged)])
         return [jobs.submit(tikal_merge, group, self.options, self.theirs) for group in groups]
+
+    def is_slow(self, name):
+        """Whether Okapi did not finish it the last time. Forgets that, to try again."""
+        mark = slow(self.theirs / name)
+        was_slow = mark.exists()
+        mark.unlink(missing_ok=True)
+        return was_slow
 
     def extracted(self, name):
         """What Tikal wrote. A copy, as it is translated in its place."""
@@ -298,11 +359,16 @@ class Comparison:
             # With pairs of columns, the texts go into the target columns in any case.
             if not is_same and not (self.has_pairs and unchanged.exists()):
                 self.lines.append(f"  an empty translation changes {source} ({name})")
-            if FILTER == "okf_openxml":
+            if format == "xml" and exist[1]:
+                self.check_xml(name, source)
+            if format == "xml" and slow(self.theirs / merged_name(name)).exists():
+                self.count("too slow to merge in Okapi")
+            elif FILTER == "okf_openxml":
                 self.compare_document(name, source, exist, (expected, actual), result)
             elif not all(exist):
-                self.count("failed merges")
-                self.lines.append(f"  merge of {source} ({name}) failed: {result.stderr[-200:]}")
+                who = "both" if not any(exist) else "the port" if exist[0] else "Okapi"
+                self.count(f"where the merge by {who} fails")
+                self.lines.append(f"  the merge by {who} fails for {source} ({name}) {result.stderr[-200:]}")
             elif expected is None and actual is not None:
                 self.count("merged unreadably by Okapi")
             elif expected == actual:
@@ -310,6 +376,21 @@ class Comparison:
             else:
                 self.count("different after merging")
                 self.lines.append(f"  merged strings differ for {source} ({name})")
+
+    def check_xml(self, name, source):
+        """Whether the merged file of the port says what the translation does. Read without
+        rules, as in the comparison with Okapi, some differences are not seen."""
+        merged = self.ours / merged_name(name)
+        if is_well_formed(self.ours / name) and not is_well_formed(merged):
+            self.count("no longer well-formed")
+            self.lines.append(f"  the merge breaks {source} ({name})")
+        output = merged.with_suffix(".again")
+        rust("extract", merged.name, "-sl", "en", *self.option, "-o", output.name, cwd=self.ours)
+        found = words(read(output), "source") if output.exists() else []
+        if found == words(read(self.ours / f"{name}.xlf"), "target"):
+            self.count("translated by the port")
+        else:
+            self.lines.append(f"  the merged {source} ({name}) says something else")
 
     def compare_document(self, name, source, exist, strings, result):
         """Okapi writes some documents that nobody can read, so the merged files of both
@@ -349,6 +430,7 @@ for path in sorted(corpus.rglob("*")):
         unique.setdefault(path.read_bytes(), path)
 files = list(unique.values())
 
+BUILD = build_of_okapi()
 chosen = [config for config in [None, *CONFIGS] if re.search(ONLY, config.name if config else "default")]
 comparisons = [Comparison(config) for config in chosen]
 steps = [("start_extracting", "compare_xliff"), ("start_merging", "compare_merged")]
