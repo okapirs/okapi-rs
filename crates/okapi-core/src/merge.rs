@@ -12,6 +12,10 @@ use crate::{
 /// can hold units with codes of their own, so a few lines could ask for any amount.
 const MAX_REPEATED: usize = 10_000_000;
 
+/// How much a merge may read to find the translations that a document cannot have, if fifty
+/// times its size is less.
+const MAX_CHECKED: usize = 200_000_000;
+
 /// What a translated file says about one text unit.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TranslatedUnit {
@@ -150,10 +154,8 @@ pub fn merge(
                         kind: IssueKind::LostCharacters,
                     });
                 }
-                if !layers.outer.is_empty() {
-                    let unit = (unit.span.clone(), unit.id.clone());
-                    layers.inner.changed.push(unit);
-                }
+                let changed = (unit.span.clone(), unit.id.clone());
+                layers.inner.changed.push(changed);
                 layers.inner.replace_unit(&unit, target, repeats, issues);
             }
         }
@@ -179,9 +181,27 @@ pub fn merge(
         return Err(FilterError::Unsupported(message));
     }
     let Layer {
-        original, edits, ..
+        original,
+        edits,
+        changed,
+        ..
     } = layers.inner;
-    Ok((edits.apply(&original)?, report))
+    let (merged, mut left_out) = edits.apply_to(&original, |text| filter.is_well_formed(text))?;
+    left_out.sort_unstable_by_key(|span| span.start);
+    let known = report.issues.iter();
+    let known = known.filter(|issue| issue.kind == IssueKind::NotWritten);
+    let mut known: HashSet<_> = known.map(|issue| issue.unit.clone()).collect();
+    for (span, unit) in changed {
+        let next = left_out.partition_point(|edit| edit.end < span.end);
+        let is_left_out = left_out
+            .get(next)
+            .is_some_and(|edit| edit.start <= span.start);
+        if is_left_out && known.insert(unit.clone()) {
+            let kind = IssueKind::NotWritten;
+            report.issues.push(MergeIssue { unit, kind });
+        }
+    }
+    Ok((merged, report))
 }
 
 /// The document that is being merged and those around it.
@@ -198,7 +218,7 @@ struct Layer<'f, 'a> {
     site: Site,
     original: Cow<'a, str>,
     edits: Edits,
-    /// The changed units of a document inside another, and where they are.
+    /// The changed units, and where they are.
     changed: Vec<(Range<usize>, ResourceId)>,
 }
 
@@ -245,10 +265,8 @@ impl<'a> Layers<'_, 'a> {
             changed,
             ..
         } = &mut self.inner;
-        if !self.outer.is_empty() {
-            let units = inner.changed.iter();
-            changed.extend(units.map(|(_, id)| (inner.site.span.clone(), id.clone())));
-        }
+        let units = inner.changed.iter();
+        changed.extend(units.map(|(_, id)| (inner.site.span.clone(), id.clone())));
         edits.repeated = inner.edits.repeated;
         if edits.repeated > edits.max_repeated {
             return;
@@ -436,6 +454,17 @@ impl Written {
                 size.saturating_add(insertion.content.size)
             }),
         }
+    }
+
+    /// The whole original with these edits.
+    fn edited(&mut self, original: &str, edits: &[Edit]) -> String {
+        let start = self.end();
+        let whole = 0..original.len();
+        self.copy_edited(original, edits, whole, &mut HashMap::new());
+        let content = self.since(start);
+        let edited = self.assemble(content, original.len());
+        self.truncate(start);
+        edited
     }
 
     /// Appends a part of the original with the edits inside it applied. `owners` says
@@ -775,15 +804,26 @@ impl Edits {
     }
 
     /// The whole document with the changes.
-    pub fn apply(mut self, original: &str) -> Result<String, FilterError> {
+    pub fn apply(self, original: &str) -> Result<String, FilterError> {
+        let (merged, _) = self.apply_to(original, |_| true)?;
+        Ok(merged)
+    }
+
+    /// Like [`Self::apply`], but leaves out those that `is_well_formed` does not allow, unless
+    /// the original is not better. Returns where they are.
+    fn apply_to(
+        mut self,
+        original: &str,
+        is_well_formed: impl Fn(&str) -> bool,
+    ) -> Result<(String, Vec<Range<usize>>), FilterError> {
         if self.repeated.max(self.planned) > self.max_repeated {
             return Err(FilterError::TooLarge);
         }
+        let mut left_out = Vec::new();
         if self.list.is_empty() {
-            return Ok(original.to_owned());
+            return Ok((original.to_owned(), left_out));
         }
-        let start = self.written.end();
-        let edits: Vec<_> = self
+        let mut edits: Vec<_> = self
             .list
             .into_iter()
             .map(|((start, end), content)| Edit {
@@ -791,11 +831,38 @@ impl Edits {
                 content,
             })
             .collect();
-        let whole = 0..original.len();
-        self.written
-            .copy_edited(original, &edits, whole, &mut HashMap::new());
-        let content = self.written.since(start);
-        Ok(self.written.assemble(content, self.written.text.len()))
+        let written = &mut self.written;
+        let mut merged = written.edited(original, &edits);
+        if is_well_formed(&merged) || !is_well_formed(original) {
+            return Ok((merged, left_out));
+        }
+        // How much to read again in the search for the edits at fault, before all the others are
+        // left out as well.
+        let mut budget = MAX_CHECKED.max(original.len().saturating_mul(50));
+        let mut fine = 0;
+        loop {
+            // The first edits are fine together, and all of them are not.
+            let mut broken = edits.len();
+            while fine + 1 < broken && budget > 0 {
+                let middle = fine.midpoint(broken);
+                merged = written.edited(original, &edits[..middle]);
+                budget = budget.saturating_sub(merged.len());
+                match is_well_formed(&merged) {
+                    true => fine = middle,
+                    false => broken = middle,
+                }
+            }
+            if budget == 0 {
+                left_out.extend(edits.drain(fine..).map(|edit| edit.span));
+            } else {
+                left_out.push(edits.remove(broken - 1).span);
+            }
+            merged = written.edited(original, &edits);
+            budget = budget.saturating_sub(merged.len());
+            if fine == edits.len() || is_well_formed(&merged) {
+                return Ok((merged, left_out));
+            }
+        }
     }
 }
 
@@ -846,10 +913,20 @@ fn with_characters(
     mut text: TextFragment<'_>,
     characters: Option<fn(char) -> bool>,
 ) -> (TextFragment<'_>, bool) {
-    let Some(is_allowed) = characters.filter(|&characters| !text.text.chars().all(characters))
-    else {
+    let Some(is_allowed) = characters else {
         return (text, true);
     };
+    let mut is_whole = true;
+    // The document has the others.
+    for code in text.codes.iter_mut().filter(|code| code.span.is_none()) {
+        if !code.data.chars().all(is_allowed) {
+            is_whole = false;
+            code.data = code.data.chars().filter(|&c| is_allowed(c)).collect();
+        }
+    }
+    if text.text.chars().all(is_allowed) {
+        return (text, is_whole);
+    }
     let mut kept = String::with_capacity(text.text.len());
     let mut start = 0;
     for code in &mut text.codes {

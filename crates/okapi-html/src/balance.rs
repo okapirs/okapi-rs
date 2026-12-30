@@ -1,10 +1,11 @@
-//! Checks parts of an XML document, as a merge must not break it.
+//! Checks XML documents and parts of them, as a merge must not break any.
 
 use std::collections::HashSet;
 
 use memchr::{memchr, memchr_iter, memmem};
 
 use crate::encode::reference;
+use crate::parser::{is_xml_name, is_xml_name_start};
 
 /// The names of tags in a part of a document whose partners are not in it.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -16,22 +17,69 @@ pub struct Unmatched<'a> {
 /// Reads a part of a document that is between tags and does not begin in a CDATA section.
 /// Returns nothing if no well-formed document can have it there.
 pub fn unmatched(xml: &str) -> Option<Unmatched<'_>> {
+    has_xml_characters(xml)
+        .then(|| read(xml))?
+        .map(|(unmatched, _)| unmatched)
+}
+
+/// Whether a whole document is well-formed. It does not matter which entities it defines, and
+/// what is in its document type is only read as far as needed to find its end.
+pub fn is_well_formed(xml: &str) -> bool {
+    let is_document = || {
+        let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+        let mut rest = match xml.strip_prefix("<?xml") {
+            Some(declaration) if declaration.starts_with([' ', '\t', '\r', '\n']) => {
+                after(declaration, "?>")?
+            }
+            _ => xml,
+        };
+        // Whatever is before the document type can also be before the root element.
+        let start = rest;
+        loop {
+            rest = trim_start(rest);
+            rest = match after_miscellaneous(rest) {
+                Some(rest) => rest?,
+                None => break,
+            };
+        }
+        let content = match rest.strip_prefix("<!DOCTYPE") {
+            Some(document_type) => after_document_type(document_type)?,
+            None => start,
+        };
+        let (unmatched, outside) = read(content)?;
+        let is_one = outside.elements == 1 && !outside.has_text;
+        (is_one && unmatched == Unmatched::default()).then_some(())
+    };
+    has_xml_characters(xml) && is_document().is_some()
+}
+
+/// What a part of a document has outside of all elements that begin in it.
+#[derive(Default)]
+struct Outside {
+    elements: usize,
+    has_text: bool,
+}
+
+fn read(xml: &str) -> Option<(Unmatched<'_>, Outside)> {
     let mut unmatched = Unmatched::default();
+    let mut outside = Outside::default();
     let mut rest = xml;
     loop {
-        let Some(start) = memchr(b'<', rest.as_bytes()) else {
-            return is_text(rest).then_some(unmatched);
-        };
+        let start = memchr(b'<', rest.as_bytes()).unwrap_or(rest.len());
         let (text, tag) = rest.split_at(start);
         if !is_text(text) {
             return None;
         }
-        rest = if let Some(comment) = tag.strip_prefix("<!--") {
-            after(comment, "--")?.strip_prefix('>')?
+        let is_outside = unmatched.starts.is_empty();
+        outside.has_text |= is_outside && !trim_start(text).is_empty();
+        if tag.is_empty() {
+            return Some((unmatched, outside));
+        }
+        rest = if let Some(rest) = after_miscellaneous(tag) {
+            rest?
         } else if let Some(section) = tag.strip_prefix("<![CDATA[") {
+            outside.has_text |= is_outside;
             after(section, "]]>")?
-        } else if let Some(instruction) = tag.strip_prefix("<?") {
-            after(instruction, "?>")?
         } else if let Some(end) = tag.strip_prefix("</") {
             let (name, end) = split_name(end)?;
             match unmatched.starts.pop() {
@@ -43,12 +91,73 @@ pub fn unmatched(xml: &str) -> Option<Unmatched<'_>> {
         } else {
             let (name, attributes) = split_name(&tag[1..])?;
             let (is_empty, rest) = after_attributes(attributes)?;
+            outside.elements += usize::from(is_outside);
             if !is_empty {
                 unmatched.starts.push(name);
             }
             rest
         };
     }
+}
+
+/// What follows the comment or processing instruction that `text` begins with. Nothing if it
+/// does not begin with one, and nothing inside if that is not well-formed.
+fn after_miscellaneous(text: &str) -> Option<Option<&str>> {
+    if let Some(comment) = text.strip_prefix("<!--") {
+        return Some(after(comment, "--").and_then(|rest| rest.strip_prefix('>')));
+    }
+    let (name, rest) = split_name(text.strip_prefix("<?")?)?;
+    let is_allowed = !name.eq_ignore_ascii_case("xml")
+        && (rest.starts_with("?>") || trim_start(rest).len() < rest.len());
+    Some(after(rest, "?>").filter(|_| is_allowed))
+}
+
+/// What follows a document type, whose name `text` begins with.
+fn after_document_type(text: &str) -> Option<&str> {
+    let mut rest = text;
+    let mut is_inside = false;
+    loop {
+        rest = &rest[rest.find(['"', '\'', '[', ']', '<', '>'])?..];
+        if is_inside && let Some(after) = after_miscellaneous(rest) {
+            rest = after?;
+            continue;
+        }
+        let (first, after) = rest.split_at(1);
+        rest = match first {
+            "[" if !is_inside => {
+                is_inside = true;
+                after
+            }
+            "]" if is_inside => return trim_start(after).strip_prefix('>'),
+            ">" if !is_inside => return Some(after),
+            "<" if is_inside => after_declaration(after.strip_prefix('!')?)?,
+            "\"" | "'" if !is_inside => after.split_once(first)?.1,
+            _ => return None,
+        };
+    }
+}
+
+/// What follows a declaration inside a document type.
+fn after_declaration(mut text: &str) -> Option<&str> {
+    loop {
+        text = &text[text.find(['"', '\'', '<', '>'])?..];
+        let (first, after) = text.split_at(1);
+        text = match first {
+            ">" => return Some(after),
+            "<" => return None,
+            quote => after.split_once(quote)?.1,
+        };
+    }
+}
+
+fn has_xml_characters(text: &str) -> bool {
+    let is_control = |b: u8| b < b' ' && !matches!(b, b'\t' | b'\n' | b'\r');
+    let has_control = text
+        .as_bytes()
+        .chunks(1024)
+        .any(|bytes| bytes.iter().fold(false, |found, &b| found | is_control(b)));
+    let has = |c: &str| memmem::find(text.as_bytes(), c.as_bytes()).is_some();
+    !has_control && !has("\u{fffe}") && !has("\u{ffff}")
 }
 
 fn after<'a>(text: &'a str, end: &str) -> Option<&'a str> {
@@ -60,10 +169,9 @@ fn trim_start(text: &str) -> &str {
 }
 
 fn split_name(text: &str) -> Option<(&str, &str)> {
-    let is_start = |c: char| c.is_ascii_alphabetic() || c == '_' || c == ':' || !c.is_ascii();
-    let is_part = |c| is_start(c) || c.is_ascii_digit() || c == '-' || c == '.';
-    let length = text.find(|c| !is_part(c)).unwrap_or(text.len());
-    text.starts_with(is_start).then(|| text.split_at(length))
+    let length = text.find(|c| !is_xml_name(c)).unwrap_or(text.len());
+    text.starts_with(is_xml_name_start)
+        .then(|| text.split_at(length))
 }
 
 /// Reads up to the end of a start tag. Says whether that is the whole element, and what
@@ -106,6 +214,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_whole_documents() {
+        for good in [
+            "<a/>",
+            "\u{feff}<?xml version=\"1.0\"?>\n<!-- c --><?p?><a>b</a> <!-- c -->\n",
+            "<!DOCTYPE a SYSTEM \"]>\" [<!-- [\" ]> --><?p ]> ?>%e;<!ENTITY e ']>'>] ><a>&e;</a>",
+            "<!DOCTYPE a><a><![CDATA[]]></a>",
+        ] {
+            assert!(is_well_formed(good), "{good}");
+        }
+        for bad in [
+            "",
+            "a",
+            "<a/><b/>",
+            "<a/>b",
+            "a<b/>",
+            "<a>",
+            "</a><a>",
+            "<a/><![CDATA[]]>",
+            " <?xml version=\"1.0\"?><a/>",
+            "<a>\u{1}</a>",
+            "<a b='\u{ffff}'/>",
+            "<!DOCTYPE a [<!-- [b] -->\n]&gt; <a/>",
+            "<!DOCTYPE a [<a/>",
+            "<a/><!DOCTYPE a>",
+        ] {
+            assert!(!is_well_formed(bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn finds_what_is_not_well_formed() {
         for good in [
             "",
@@ -119,6 +257,10 @@ mod tests {
             "a ]]> b",
             "a & b",
             "&;",
+            "&#;",
+            "&#xg;",
+            "\u{1}",
+            "<? a?>",
             "a < b",
             "<a",
             "<a b>",

@@ -695,10 +695,17 @@ fn sections_that_are_text_in_the_xml_stay_text() {
         let (output, issues) = retarget(&html, input, "hello", "a ]]> b");
         assert_eq!((&*output, &*issues), (expected, &[][..]));
     }
+    // A section of the XML before one that is text does not change what that is.
+    let filter = with_inline_sections(&format!("inlineCdata: true\n{RULES}"));
+    let input = "<p><![CDATA[one]]> &lt;![CDATA[two]]&gt;</p>";
+    let (output, _) = change(&filter, input, |xliff| {
+        xliff.replace("two", "a &lt;![CDATA[b")
+    });
+    let expected = "<p><![CDATA[one]]> &lt;![CDATA[a &lt;![CDATA[b]]&gt;</p>";
+    assert_eq!(output, expected);
     // Without its end, a section cannot be written.
     let input = "<p><![CDATA[hello]]></p>";
     let target = "<bpt id=\"1\">&lt;![CDATA[</bpt>HELLO";
-    let filter = with_inline_sections(&format!("inlineCdata: true\n{RULES}"));
     let (output, issues) = retarget(&filter, input, "hello", target);
     assert_eq!(output, input);
     assert!(issues.contains(&IssueKind::NotWritten), "{issues:?}");
@@ -785,6 +792,12 @@ codeFinderRules: \"#v1\\ncount.i=1\\nrule0={rule}\\nsample=\\nuseAllRulesWhenTes
     let input = "<p>a {<q><span>b} c</span></q></p>";
     let output = merged(braces, input, &[0, 1, 1, 2]);
     assert_eq!(output, "<p>a  c{<q><span>b}</span></q></p>");
+    // What looks like a section is in a comment.
+    let input = "<p>{a <!-- <![CDATA[ --> b} two</p>";
+    let (output, _) = change(&filter(braces), input, |xliff| {
+        xliff.replace(" two", " &amp; &lt;")
+    });
+    assert_eq!(output, "<p>{a <!-- <![CDATA[ --> b} &amp; &lt;</p>");
     // One section inside another.
     let input = "<p><![CDATA[one]]> <![CDATA[two]]> {x}</p>";
     let output = merged(braces, input, &[0, 1, 4, 8, 5, 6, 2, 3, 7]);
@@ -868,12 +881,20 @@ fn nothing_leaves_the_root_element() {
 #[test]
 fn characters_that_xml_does_not_have_are_left_out() {
     let html = format!("global_pcdata_subfilter: okf_html\n{RULES}");
-    for filter in [configured(RULES), configured(&html)] {
+    // Only a subfilter knows where codes can go when there are others.
+    for (filter, text) in [
+        (configured(RULES), "two<b></b>"),
+        (configured(&html), "<b>two</b>"),
+    ] {
         let input = "<p title=\"x\">one <b>two</b></p>";
         let bold = pair(1, "b", "t&#2;wo");
         let (output, issues) = retarget(&filter, input, "one", &format!("&#1;1&#xFFFE; {bold}"));
         assert_eq!(output, "<p title=\"x\">1 <b>two</b></p>");
         assert_eq!(issues, [IssueKind::LostCharacters]);
+        let code = "1 <ph id=\"99\">&#1;</ph>".to_owned() + &pair(1, "b", "two");
+        let (output, issues) = retarget(&filter, input, "one", &code);
+        assert_eq!(output, format!("<p title=\"x\">1 {text}</p>"));
+        assert!(issues.contains(&IssueKind::LostCharacters), "{issues:?}");
     }
 }
 
@@ -903,6 +924,138 @@ fn edits_do_not_cut_through_tags() {
         before.to_owned() + &target.replace("word", "WORD")
     });
     assert_eq!(output, input.replace("word", "WORD"));
+}
+
+/// `·` is a part of names in XML, but the parser that Okapi uses does not know that.
+#[test]
+fn names_can_have_all_characters_of_xml() {
+    let config = "elements: {p: {ruleTypes: [TEXTUNIT]}, b: {ruleTypes: [INLINE]}}";
+    let filter = configured(config);
+    for input in [
+        "<r><p>word <b a·b=\"1\">see</b></p></r>",
+        "<r><p>word <a·b>see</a·b></p></r>",
+        "<!DOCTYPE p [<!ENTITY a·b \"x\">]><p>&a·b; word</p>",
+    ] {
+        for subfilter in ["", "\nglobal_pcdata_subfilter: okf_html-wellFormed"] {
+            let filter = configured(&format!("{config}{subfilter}"));
+            let words = [("word", "1"), ("see", "2")];
+            let (output, report) = change(&filter, input, |xliff| with_words(xliff, &words));
+            assert_eq!(output, input.replace("word", "1").replace("see", "2"));
+            assert_eq!(report.issues, []);
+        }
+    }
+    // These are no references.
+    let input = "<p>one</p>";
+    let (output, _) = retarget(&filter, input, "one", "&amp;#; &amp;#xg; &amp;·a;");
+    assert_eq!(output, "<p>&amp;#; &amp;#xg; &amp;·a;</p>");
+}
+
+/// The filter reads any XML, and finds texts where a document cannot have others.
+#[test]
+fn documents_do_not_break_around_a_text() {
+    // This is what the parser of the original makes of these.
+    for (input, source, target) in [
+        (
+            "<!DOCTYPE r [<!-- [optional] -->\n<!ENTITY e \"x\">\n]>\n<r><p>word</p></r>",
+            "]&gt;",
+            "]&gt; ",
+        ),
+        (
+            "<r><script><![CDATA[</script>]]><b>hello</b></script></r>",
+            "&lt;![CDATA[",
+            "X",
+        ),
+    ] {
+        let filter = configured("");
+        let (output, issues) = retarget(&filter, input, source, target);
+        assert_eq!((&*output, &*issues), (input, &[IssueKind::NotWritten][..]));
+        // The other units are written.
+        let words = [(source, target), ("word", "1"), ("hello", "1")];
+        let (output, report) = change(&filter, input, |xliff| with_words(xliff, &words));
+        assert_eq!(output, input.replace("word", "1").replace("hello", "1"));
+        assert_eq!(report.issues.len(), 1);
+    }
+    // A document that is broken before can be so after.
+    let filter = configured("");
+    let input = "<r><p>word</p><p>two</r>";
+    let (output, report) = change(&filter, input, |xliff| with_words(xliff, &[("word", "1")]));
+    assert_eq!(output, input.replace("word", "1"));
+    assert_eq!(report.issues, []);
+}
+
+/// HTML in a text can have an attribute with tags of the XML.
+#[test]
+fn tags_in_escaped_attributes_stay_tags() {
+    let html = format!("global_pcdata_subfilter: okf_html\n{RULES}");
+    let attributes = html.replace("title:", "alt:").replace("[biu]", "b|image");
+    for (config, input, expected) in [
+        (
+            &html,
+            "<p>&lt;img alt=\"see <b>bold</b>\"&gt; word</p>",
+            "<p>&lt;img alt=\"SEE <b>BOLD</b>\"&gt; WORD</p>",
+        ),
+        (
+            &attributes,
+            "<p>&lt;img alt=\"see <image alt='bold'/>\"&gt; word</p>",
+            "<p>&lt;img alt=\"SEE <image alt='BOLD'/>\"&gt; WORD</p>",
+        ),
+        (
+            &html,
+            "<p>&lt;img alt=\"see &lt;b> <b>bold</b>\"&gt; word</p>",
+            "<p>&lt;img alt=\"SEE &amp;lt;b&gt; <b>BOLD</b>\"&gt; WORD</p>",
+        ),
+    ] {
+        let filter = configured(config);
+        let (output, report) = change(&filter, input, |xliff| {
+            with_words(xliff, &[("see", "SEE"), ("bold", "BOLD"), ("word", "WORD")])
+        });
+        assert_eq!(output, expected);
+        assert_eq!(report.issues, []);
+    }
+    // Without its tag, the text of an attribute would have no place.
+    let filter = configured(&attributes);
+    let input = "<p>&lt;img alt=\"see <b alt='bold'>x</b>\"&gt;</p>";
+    let (output, issues) = retarget(&filter, input, "see", "see &lt;b [#$tu2]>x");
+    assert_eq!(output, input);
+    assert!(issues.contains(&IssueKind::NotWritten), "{issues:?}");
+}
+
+/// `[#$tu1]` names a part of the outer document only inside one.
+#[test]
+fn html_has_no_marks_of_its_own() {
+    let html = HtmlFilter::default();
+    let input = "<p>a <b [#$tu1]>b</b></p>";
+    let plain = input.replace("[#$tu1]", "[#$tuX]");
+    let xliff = |input: &str| to_xliff(&html, input, "x.html", None);
+    assert_eq!(xliff(input).replace("[#$tu1]", "[#$tuX]"), xliff(&plain));
+}
+
+/// A mark can stand for a large part of the document.
+#[test]
+fn a_repeated_mark_does_not_take_much_memory() {
+    let filter = configured(&format!("global_pcdata_subfilter: okf_html\n{RULES}"));
+    let list = "<p>item</p>".repeat(20_000);
+    let input = format!("<p>word <list>{list}</list> here</p>");
+    let xliff = to_xliff(&filter, &input, "x.xml", None);
+    let mark = "[#$sg1]";
+    assert!(xliff.contains(mark));
+    let changed = read(&xliff.replace(mark, &mark.repeat(20_000))).unwrap();
+    let start = std::time::Instant::now();
+    let result = merge(&filter, &input, &changed);
+    assert!(matches!(result, Err(FilterError::TooLarge)));
+    assert!(start.elapsed().as_secs() < 10);
+}
+
+/// Replaces words in all targets.
+fn with_words(xliff: &str, words: &[(&str, &str)]) -> String {
+    let mut parts = xliff.split("<target ");
+    let start = parts.next().unwrap().to_owned();
+    parts.fold(start, |changed, part| {
+        let (target, rest) = part.split_once("</target>").unwrap();
+        let replace = |text: String, (word, new): &(&str, &str)| text.replace(word, new);
+        let target = words.iter().fold(target.to_owned(), replace);
+        changed + "<target " + &target + "</target>" + rest
+    })
 }
 
 /// Merges what `change` makes of the XLIFF.

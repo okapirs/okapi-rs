@@ -59,7 +59,9 @@ pub fn extract<'a>(
     if config.dialect == Dialect::Xml {
         extractor.builder.tags = Some(Tags::default());
     }
-    let mut parser = Parser::new(input);
+    let mut parser = Parser::new(input)
+        .for_xml(config.dialect == Dialect::Xml)
+        .with_marks(section.is_some());
     while let Some(token) = parser.next() {
         extractor.token(token, &parser.attributes);
         if let Some(error) = extractor.error {

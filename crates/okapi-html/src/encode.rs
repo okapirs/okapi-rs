@@ -7,7 +7,7 @@ use okapi_core::{Code, CodeKind, FOUND_CODE_TYPE, Output, Part, Place, TextFragm
 
 use crate::config::{Config, Dialect, QuoteMode};
 use crate::entities;
-use crate::parser::{Parser, TagKind, Token, is_name, is_name_start};
+use crate::parser::{Parser, TagKind, Token, is_xml_name, is_xml_name_start};
 
 pub fn encode(
     config: &Config,
@@ -49,8 +49,8 @@ pub fn encode(
     }
 }
 
-const SECTION_START: &str = "<![CDATA[";
-const SECTION_END: &str = "]]>";
+pub const SECTION_START: &str = "<![CDATA[";
+pub const SECTION_END: &str = "]]>";
 /// Between what would end a section together.
 const SECTION_BREAK: &str = "]]><![CDATA[";
 /// The same outside a section.
@@ -189,7 +189,7 @@ fn in_section_after(input: &str, code: &Code<'_>, mut in_section: bool) -> bool 
         && code.code_type == FOUND_CODE_TYPE
     {
         let mut rest = &input[span.clone()];
-        while let Some((_, after)) = split_at_limit(rest, in_section) {
+        while let Some(after) = after_limit(rest, in_section) {
             rest = after;
             in_section = !in_section;
         }
@@ -197,13 +197,26 @@ fn in_section_after(input: &str, code: &Code<'_>, mut in_section: bool) -> bool 
     in_section
 }
 
-/// The text up to where a CDATA section ends, if it is in one, or else begins, and the rest.
-fn split_at_limit(text: &str, in_section: bool) -> Option<(&str, &str)> {
-    let limit = match in_section {
-        true => SECTION_END,
-        false => SECTION_START,
-    };
-    Some(text.split_at(text.find(limit)? + limit.len()))
+/// What follows the end of a CDATA section, if the text is in one, or else the start of the next.
+fn after_limit(mut text: &str, in_section: bool) -> Option<&str> {
+    let after = |text: &str, limit: &str| text.find(limit).map(|at| at + limit.len());
+    if in_section {
+        return Some(&text[after(text, SECTION_END)?..]);
+    }
+    loop {
+        text = &text[text.find('<')?..];
+        if let Some(section) = text.strip_prefix(SECTION_START) {
+            return Some(section);
+        }
+        // What looks like a section in one of these is none.
+        text = if text.starts_with("<!--") {
+            &text[after(text, "-->")?..]
+        } else if text.starts_with("<?") {
+            &text[after(text, "?>")?..]
+        } else {
+            &text[1..]
+        };
+    }
 }
 
 /// Writes characters that an encoding does not have, as character references. Those
@@ -323,12 +336,17 @@ impl Encoder<'_> {
 /// The name in the reference that `text` begins with.
 pub fn reference(text: &str) -> Option<&str> {
     let text = text.strip_prefix('&')?;
-    let start = usize::from(text.starts_with('#'));
-    if start == 0 && !text.starts_with(is_name_start) {
-        return None;
-    }
-    let end = start + text[start..].find(|c| !is_name(c))?;
-    text[end..].starts_with(';').then_some(&text[..end])
+    let (start, radix) = match text.strip_prefix('#') {
+        Some(number) if number.starts_with('x') => (2, 16),
+        Some(_) => (1, 10),
+        None => (0, 0),
+    };
+    let end = match radix {
+        0 if !text.starts_with(is_xml_name_start) => return None,
+        0 => text.find(|c| !is_xml_name(c))?,
+        _ => start + text[start..].find(|c: char| !c.is_digit(radix))?,
+    };
+    (end > start && text[end..].starts_with(';')).then_some(&text[..end])
 }
 
 /// The references in a part of an XML document. A translation can have them as well.

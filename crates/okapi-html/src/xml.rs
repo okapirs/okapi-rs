@@ -7,6 +7,7 @@ use okapi_core::{
     TextFragment, TextUnit,
 };
 
+use crate::balance;
 use crate::config::XmlConfig;
 use crate::embed;
 use crate::extract::{self, Subfilters};
@@ -38,7 +39,9 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 ///   identifier or a language, Okapi leaves only `[#$dp1]` of the tag, as a part of the text.
 ///   A tag with four or more marks is text in Okapi as well, and a code here;
 /// - with subfilters for both text and CDATA sections, their documents are counted together,
-///   as Okapi can give two units one identifier.
+///   as Okapi can give two units one identifier;
+/// - names of elements, attributes and entities can have all characters that XML allows. The
+///   parser that Okapi uses does not know a few, such as `·`, and takes such tags for text.
 ///
 /// If the document is well-formed, it still is after a merge, whatever the translation does
 /// with its codes. If it loses or moves one so that elements would cross or lack a tag, all
@@ -48,6 +51,10 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 /// start of one that ends in a unit inside the text. A text for a subfilter that cannot be
 /// changed without that stays as it is, with
 /// [`NotWritten`](okapi_core::IssueKind::NotWritten).
+///
+/// Like the original, the filter can find text where a document cannot have another, such as
+/// in a document type with brackets in a comment. So a merge reads its whole result. If only
+/// the original is well-formed, it leaves out the translations at fault, with `NotWritten`.
 ///
 /// If the root element itself is in a text, a translation cannot have anything outside it. So
 /// its tags, and what is before or after them, stay where they are. Characters that XML does
@@ -190,6 +197,10 @@ impl Filter for XmlStreamFilter {
 
     fn characters(&self) -> Option<fn(char) -> bool> {
         Some(encode::is_xml_character)
+    }
+
+    fn is_well_formed(&self, document: &str) -> bool {
+        balance::is_well_formed(document)
     }
 
     fn escaper<'d>(&self, document: &'d str) -> Escaper<'d> {

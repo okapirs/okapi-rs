@@ -98,6 +98,12 @@ pub trait Filter {
         None
     }
 
+    /// Whether a document is what its format asks for, as far as a merge could change that. If
+    /// the original is, a merge leaves out translations until the result is as well.
+    fn is_well_formed(&self, _document: &str) -> bool {
+        true
+    }
+
     /// Returns a function that writes a character of `document` which the document's
     /// encoding does not have. It is called for each one in order.
     fn escaper<'d>(&self, document: &'d str) -> Escaper<'d>;
