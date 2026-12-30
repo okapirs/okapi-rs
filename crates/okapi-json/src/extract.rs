@@ -4,8 +4,8 @@ use std::fmt::Write;
 use std::sync::Arc;
 
 use okapi_core::{
-    Event, Filter, FilterError, Group, Note, Pattern, Place, ResourceId, Section, Subdocument,
-    TextUnit, UnitMeta,
+    Event, Filter, FilterError, Group, Note, Pattern, Place, ResourceId, Section, SectionParent,
+    Site, Subdocument, TextUnit, UnitMeta, extract_subdocument,
 };
 
 use crate::config::{Config, Rules};
@@ -243,34 +243,20 @@ impl<'a> Extractor<'_, 'a> {
             return;
         }
         self.sections += 1;
-        let group = self.containers.last().map(|container| container.group);
-        let section = Section::new(group, self.sections);
+        let parent = match self.containers.last() {
+            Some(container) => SectionParent::Group(container.group),
+            None => SectionParent::Document,
+        };
+        let section = Section::new(parent, self.sections);
         // As Java writes it.
         let name = path.unwrap_or("null".into());
-        let content = text::decode_all(value.raw);
-        self.emit(Event::StartSubdocument(Subdocument {
+        let document = Subdocument {
             section,
-            name: name.clone(),
-            span: value.offset..value.offset + value.raw.len(),
-            content: content.clone(),
-        }));
-        let mut unnamed = 0;
+            name,
+            site: Site::new(Place::Quoted, value.offset..value.offset + value.raw.len()),
+            content: text::decode_all(value.raw),
+        };
         let mut each = |mut event: Event<'a>| {
-            let own_name = match &mut event {
-                Event::TextUnit(unit) => Some(&mut unit.name),
-                Event::StartGroup(group) => Some(&mut group.name),
-                Event::DocumentPart => None,
-                _ => return self.emit(event),
-            };
-            match own_name {
-                Some(Some(own_name)) if !own_name.is_empty() => {}
-                own_name => {
-                    unnamed += 1;
-                    if let Some(own_name) = own_name {
-                        *own_name = Some(format!("{name}_{unnamed}").into());
-                    }
-                }
-            }
             if let Event::TextUnit(unit) = &mut event {
                 if !self.config.use_key_as_name {
                     unit.name = None;
@@ -281,16 +267,9 @@ impl<'a> Extractor<'_, 'a> {
             }
             self.emit(event);
         };
-        let result = match &content {
-            Cow::Borrowed(content) => filter.extract_section(section, content, &mut each),
-            Cow::Owned(content) => {
-                filter.extract_section(section, content, &mut |event| each(event.into_owned()))
-            }
-        };
-        if let Err(error) = result {
+        if let Err(error) = extract_subdocument(filter, document, &mut each) {
             self.error.get_or_insert(error);
         }
-        self.emit(Event::EndSubdocument);
     }
 }
 

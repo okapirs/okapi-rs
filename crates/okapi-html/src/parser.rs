@@ -8,6 +8,7 @@ use std::ops::Range;
 use memchr::{memchr, memchr2, memmem};
 
 use crate::reference;
+use crate::text::UNIT_MARKER;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TagKind {
@@ -89,6 +90,10 @@ pub struct Parser<'a> {
     missing: Vec<&'static str>,
     /// Once a declaration has turned out not to end, where others can end.
     declaration_ends: Option<Vec<DeclarationEnd>>,
+    /// Whether names can have all characters that XML allows. Jericho does not know a few.
+    is_xml: bool,
+    /// Whether this is a document inside another, which has marks for its attributes there.
+    has_marks: bool,
     /// The attributes of the start tag returned last.
     pub attributes: Vec<Attribute>,
 }
@@ -102,8 +107,28 @@ impl<'a> Parser<'a> {
             in_script: false,
             missing: Vec::new(),
             declaration_ends: None,
+            is_xml: false,
+            has_marks: false,
             attributes: Vec::new(),
         }
+    }
+
+    /// Reads XML.
+    pub fn for_xml(self, is_xml: bool) -> Self {
+        Self { is_xml, ..self }
+    }
+
+    /// Reads a document inside another, where a mark such as `[#$tu2]` can be in a tag.
+    pub fn with_marks(self, has_marks: bool) -> Self {
+        Self { has_marks, ..self }
+    }
+
+    fn is_name_start(&self, c: char) -> bool {
+        is_name_start(c) || (self.is_xml && is_xml_name_start(c))
+    }
+
+    fn is_name(&self, c: char) -> bool {
+        is_name(c) || (self.is_xml && is_xml_name(c))
     }
 
     fn bytes(&self) -> &'a [u8] {
@@ -171,10 +196,10 @@ impl<'a> Parser<'a> {
 
     fn name_at(&self, at: usize) -> Option<&'a str> {
         let rest = &self.input[at..];
-        if !rest.chars().next().is_some_and(is_name_start) {
+        if !rest.chars().next().is_some_and(|c| self.is_name_start(c)) {
             return None;
         }
-        let length = rest.find(|c| !is_name(c)).unwrap_or(rest.len());
+        let length = rest.find(|c| !self.is_name(c)).unwrap_or(rest.len());
         Some(&rest[..length])
     }
 
@@ -307,6 +332,14 @@ impl<'a> Parser<'a> {
                 byte if byte.is_ascii() => byte as char,
                 _ => self.input[at..].chars().next()?,
             };
+            if let (State::Between, true, Some(length)) =
+                (&state, self.has_marks, marker_length(rest))
+            {
+                // The document around this one has an attribute there.
+                state = State::InName { start: at };
+                at += length;
+                continue;
+            }
             let mut error = || {
                 errors += 1;
                 errors <= MAX_ERRORS
@@ -321,7 +354,7 @@ impl<'a> Parser<'a> {
                     State::Between
                 }
                 State::Between => {
-                    if c == '<' || (!is_name_start(c) && !error()) {
+                    if c == '<' || (!self.is_name_start(c) && !error()) {
                         return None;
                     }
                     State::InName { start: at }
@@ -343,7 +376,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 State::InName { start } => {
-                    if c == '<' || (!is_name(c) && !error()) {
+                    if c == '<' || (!self.is_name(c) && !error()) {
                         return None;
                     }
                     State::InName { start }
@@ -526,19 +559,53 @@ fn declaration_ends(bytes: &[u8]) -> Vec<DeclarationEnd> {
     result
 }
 
+/// The length of the mark of an attribute, if `text` begins with one.
+fn marker_length(text: &[u8]) -> Option<usize> {
+    let number = text.strip_prefix(UNIT_MARKER.as_bytes())?;
+    let digits = number.iter().take_while(|b| b.is_ascii_digit()).count();
+    (digits > 0 && number.get(digits) == Some(&b']')).then_some(UNIT_MARKER.len() + digits + 1)
+}
+
 /// Whitespace as HTML 4 defines it, with the zero width space.
 pub fn is_whitespace(c: char) -> bool {
     matches!(c, ' ' | '\n' | '\r' | '\t' | '\u{c}' | '\u{200b}')
 }
 
-fn is_name_start(c: char) -> bool {
+pub fn is_name_start(c: char) -> bool {
     c.is_ascii_alphabetic() || matches!(c, '_' | ':') || (!c.is_ascii() && is_letter(c))
 }
 
-fn is_name(c: char) -> bool {
+pub fn is_name(c: char) -> bool {
     c.is_ascii_alphanumeric()
         || matches!(c, '.' | '-' | '_' | ':')
         || (!c.is_ascii() && (is_letter(c) || c.is_numeric()))
+}
+
+pub fn is_xml_name_start(c: char) -> bool {
+    matches!(
+        c,
+        'a'..='z'
+            | 'A'..='Z'
+            | '_'
+            | ':'
+            | '\u{c0}'..='\u{d6}'
+            | '\u{d8}'..='\u{f6}'
+            | '\u{f8}'..='\u{2ff}'
+            | '\u{370}'..='\u{37d}'
+            | '\u{37f}'..='\u{1fff}'
+            | '\u{200c}'..='\u{200d}'
+            | '\u{2070}'..='\u{218f}'
+            | '\u{2c00}'..='\u{2fef}'
+            | '\u{3001}'..='\u{d7ff}'
+            | '\u{f900}'..='\u{fdcf}'
+            | '\u{fdf0}'..='\u{fffd}'
+            | '\u{10000}'..='\u{effff}'
+    )
+}
+
+pub fn is_xml_name(c: char) -> bool {
+    let others = matches!(c, '0'..='9' | '-' | '.' | '\u{b7}');
+    others || is_xml_name_start(c) || matches!(c, '\u{300}'..='\u{36f}' | '\u{203f}'..='\u{2040}')
 }
 
 /// Java looks at UTF-16 units, so letters beyond the first plane are not letters.

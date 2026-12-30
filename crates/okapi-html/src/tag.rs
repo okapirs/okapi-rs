@@ -171,6 +171,27 @@ pub fn decode(value: &str) -> Cow<'_, str> {
     Cow::Owned(output)
 }
 
+/// The parts of an attribute's value in order, with the character that each reference
+/// stands for. [`decode`] joins them.
+pub fn references(value: &str) -> Vec<(Range<usize>, Option<char>)> {
+    let mut parts = Vec::new();
+    let mut copied = 0;
+    let mut position = 0;
+    while let Some(found) = value[position..].find('&') {
+        let start = position + found;
+        position = start + 1;
+        if let Some(reference) = reference::read(value, start, true) {
+            parts.push((copied..start, None));
+            let character = reference.character.unwrap_or('\u{ffff}');
+            parts.push((start..reference.end, Some(character)));
+            position = reference.end;
+            copied = position;
+        }
+    }
+    parts.push((copied..value.len(), None));
+    parts
+}
+
 /// Encodes an attribute the way Okapi's HTML parser rewrites it.
 fn encode(value: &str, output: &mut String) {
     for c in value.chars() {

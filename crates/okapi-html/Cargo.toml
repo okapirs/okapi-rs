@@ -1,6 +1,6 @@
 [package]
 name = "okapi-html"
-description = "HTML filter, compatible with Okapi's okf_html"
+description = "HTML and XML filters, compatible with Okapi's okf_html and okf_xmlstream"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

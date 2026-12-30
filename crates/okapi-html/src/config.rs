@@ -21,9 +21,17 @@ pub enum QuoteMode {
     DoubleOnly,
 }
 
+/// The two filters that share this configuration format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    Html,
+    Xml,
+}
+
 /// The options and extraction rules of Okapi's `okf_html`.
 #[derive(Debug, Clone)]
 pub struct Config {
+    pub(crate) dialect: Dialect,
     /// Trust that every tag is closed. Otherwise a new paragraph ends the last one.
     pub(crate) well_formed: bool,
     pub(crate) preserve_whitespace: bool,
@@ -39,6 +47,10 @@ pub struct Config {
     pub(crate) escape_characters: String,
     pub(crate) quote_mode: QuoteMode,
     pub(crate) keep_ampersands: bool,
+    /// Write `>` as `&gt;` everywhere.
+    pub(crate) escape_greater: bool,
+    pub(crate) escape_no_break_space: bool,
+    pub(crate) escape_line_breaks: bool,
     pub(crate) code_finder: Option<CodeFinder>,
     pub(crate) elements: RuleSet<ElementRule>,
     pub(crate) attributes: RuleSet<AttributeRule>,
@@ -173,15 +185,17 @@ impl Config {
     /// Reads an `okf_html@….fprm` file.
     pub fn from_yaml(text: &str) -> Result<Self, FilterError> {
         let root = yaml::load(text).map_err(|error| invalid(&error))?;
-        for subfilter in ["global_cdata_subfilter", "global_pcdata_subfilter"] {
-            if root[subfilter]
-                .as_str()
-                .is_some_and(|name| !name.is_empty())
-            {
-                let message = format!("{subfilter} in the HTML filter");
+        for key in [CDATA_SUBFILTER, TEXT_SUBFILTER] {
+            if subfilter(&root, key).is_some() {
+                let message = format!("{key} in the HTML filter");
                 return Err(FilterError::Unsupported(message));
             }
         }
+        Self::from_root(&root, Dialect::Html)
+    }
+
+    fn from_root(root: &Yaml, dialect: Dialect) -> Result<Self, FilterError> {
+        let is_html = dialect == Dialect::Html;
         let flag = |name: &str, default: bool| match &root[name] {
             Yaml::BadValue | Yaml::Null => Ok(default),
             value => value
@@ -191,8 +205,10 @@ impl Config {
         let quote_mode = match (flag("quoteModeDefined", false)?, root["quoteMode"].as_i64()) {
             (true, Some(0)) => QuoteMode::Unescaped,
             (true, Some(1)) => QuoteMode::All,
+            (true, Some(2)) => QuoteMode::NumericSingle,
             (true, Some(3)) => QuoteMode::DoubleOnly,
-            _ => QuoteMode::NumericSingle,
+            _ if is_html => QuoteMode::NumericSingle,
+            _ => QuoteMode::All,
         };
         let code_finder = match flag("useCodeFinder", false)? {
             true => {
@@ -202,20 +218,25 @@ impl Config {
             false => None,
         };
         Ok(Self {
-            well_formed: flag("assumeWellformed", false)?,
+            dialect,
+            well_formed: !is_html || flag("assumeWellformed", false)?,
             preserve_whitespace: flag("preserve_whitespace", true)?,
             exclude_by_default: flag("exclude_by_default", false)?,
-            tidy: flag("cleanupHtml", true)?,
-            declare_encoding: !flag("skipEncodingDeclaration", false)?,
+            tidy: is_html && flag("cleanupHtml", true)?,
+            declare_encoding: is_html && !flag("skipEncodingDeclaration", false)?,
             inline_cdata: flag("inlineCdata", false)?,
             preserve_references: flag("preserve_character_entities", false)?,
             reference_display_text: flag("referenceCodeDisplayText", false)?,
             escape_characters: root["escapeCharacters"]
                 .as_str()
+                .filter(|_| is_html)
                 .unwrap_or_default()
                 .to_owned(),
             quote_mode,
-            keep_ampersands: flag("unescapedAmpersand", false)?,
+            keep_ampersands: is_html && flag("unescapedAmpersand", false)?,
+            escape_greater: !is_html && flag("escapeGT", false)?,
+            escape_no_break_space: !is_html && flag("escapeNbsp", false)?,
+            escape_line_breaks: !is_html && flag("escapeLineBreak", false)?,
             code_finder: code_finder.filter(|finder| !finder.is_empty()),
             elements: rule_set(&root["elements"], element_rule)?,
             attributes: rule_set(&root["attributes"], attribute_rule)?,
@@ -223,8 +244,60 @@ impl Config {
     }
 }
 
+const CDATA_SUBFILTER: &str = "global_cdata_subfilter";
+const TEXT_SUBFILTER: &str = "global_pcdata_subfilter";
+
+fn subfilter(root: &Yaml, key: &str) -> Option<String> {
+    let name = root[key].as_str()?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// The options and extraction rules of Okapi's `okf_xmlstream`.
+#[derive(Debug, Clone)]
+pub struct XmlConfig {
+    pub(crate) rules: Config,
+    /// The name of the filter for CDATA sections, if they are documents of their own.
+    pub cdata_subfilter: Option<String>,
+    /// The name of the filter for the text of elements with the rule `TEXTUNIT` and for
+    /// translatable attributes, if those are documents of their own.
+    pub text_subfilter: Option<String>,
+}
+
+impl Default for XmlConfig {
+    /// Okapi's default: all text is translatable and no element is inline.
+    fn default() -> Self {
+        Self::built_in(include_str!("../config/xml/default.yml"))
+    }
+}
+
+impl XmlConfig {
+    /// For DITA topics and maps.
+    pub fn dita() -> Self {
+        Self::built_in(include_str!("../config/xml/dita.yml"))
+    }
+
+    /// For properties files of Java in XML, with HTML in CDATA sections.
+    pub fn java_properties() -> Self {
+        Self::built_in(include_str!("../config/xml/javaPropertiesXml.yml"))
+    }
+
+    fn built_in(text: &str) -> Self {
+        Self::from_yaml(text).expect("the built-in configuration is valid")
+    }
+
+    /// Reads an `okf_xmlstream@….fprm` file.
+    pub fn from_yaml(text: &str) -> Result<Self, FilterError> {
+        let root = yaml::load(text).map_err(|error| invalid(&error))?;
+        Ok(Self {
+            rules: Config::from_root(&root, Dialect::Xml)?,
+            cdata_subfilter: subfilter(&root, CDATA_SUBFILTER),
+            text_subfilter: subfilter(&root, TEXT_SUBFILTER),
+        })
+    }
+}
+
 fn invalid(problem: &dyn std::fmt::Display) -> FilterError {
-    FilterError::Unsupported(format!("this configuration of the HTML filter: {problem}"))
+    FilterError::Unsupported(format!("this configuration: {problem}"))
 }
 
 fn rule_set<T: Clone>(
@@ -397,6 +470,10 @@ mod tests {
         assert!(!Config::html().well_formed);
         assert!(Config::xhtml().well_formed);
         assert!(!Config::html().preserve_whitespace);
+        assert_eq!(XmlConfig::default().cdata_subfilter, None);
+        assert_eq!(XmlConfig::dita().rules.elements.matching("b").count(), 3);
+        let properties = XmlConfig::java_properties();
+        assert_eq!(properties.cdata_subfilter.as_deref(), Some("okf_html"));
     }
 
     #[test]

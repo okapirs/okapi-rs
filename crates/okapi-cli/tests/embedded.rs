@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use okapi_core::{
-    Embedding, Escaper, Event, Filter, FilterError, MergeReport, Output, Params, TextFragment,
-    TextUnit, merge,
+    Embedding, Escaper, Event, Filter, FilterError, IssueKind, MergeReport, Output, Params,
+    TextFragment, TextUnit, merge,
 };
-use okapi_html::HtmlFilter;
+use okapi_html::{HtmlFilter, XmlConfig, XmlStreamFilter};
 use okapi_json::{Config, JsonFilter};
 use okapi_xliff::{Options, extract, read};
 
@@ -32,6 +32,23 @@ fn to_xliff(filter: &JsonFilter, input: &str, config_id: Option<&str>) -> String
         config_id,
     };
     extract(filter, input, options).unwrap()
+}
+
+/// The XML in a string is checked as a document of its own.
+#[test]
+fn xml_in_json_does_not_break() {
+    let xml = XmlStreamFilter::new(XmlConfig::from_yaml("{}").unwrap()).unwrap();
+    let config = Config::from_params(&Params::default()).unwrap();
+    let filter = JsonFilter::with_subfilter(config, Arc::new(xml)).unwrap();
+    let input = r#"{"doc": "<r><script><![CDATA[</script>]]><b>hello</b></script></r>"}"#;
+    let xliff = to_xliff(&filter, input, None);
+    let target = |text: &str| format!("<target xml:lang=\"pl\">{text}");
+    let xliff = xliff.replace(&target("&lt;![CDATA["), &target("BROKEN"));
+    let xliff = xliff.replace(&target("hello"), &target("1"));
+    let (output, report) = merge(&filter, input, &read(&xliff).unwrap()).unwrap();
+    assert_eq!(output, input.replace("hello", "1"));
+    let kinds: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
+    assert_eq!(kinds, [&IssueKind::NotWritten]);
 }
 
 /// Extracts `input`, replaces some texts in the targets and merges it back.

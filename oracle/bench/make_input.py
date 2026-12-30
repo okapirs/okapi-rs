@@ -1,6 +1,6 @@
 """Writes a localization file, web page or Office document of about the given size.
 
-    make_input.py <file with the extension json, html, docx, xlsx or pptx> <kilobytes> [seed]
+    make_input.py <file with the extension json, html, dita, docx, xlsx or pptx> <kilobytes> [seed]
 """
 
 import json
@@ -33,6 +33,19 @@ def section_of_page(number):
     return (
         f'<div class="section" id="s{number}">\n  <h2>{sentence()}</h2>\n{paragraphs}'
         f'  <ul>\n{items}  </ul>\n  <img src="{number}.png" alt="{" ".join(rng.choices(words, k=4))}">\n</div>\n'
+    )
+
+
+def section_of_topic(number):
+    paragraphs = "".join(
+        f'  <p>{sentence()} <xref href="page{number}.dita#page/a?a=1&amp;b=2">{rng.choice(words)}</xref>,'
+        f" {sentence()} <i>{rng.choice(words)}</i>&#160;{rng.choice(words)}</p>\n"
+        for _ in range(4)
+    )
+    items = "".join(f"    <li>{sentence()}</li>\n" for _ in range(4))
+    return (
+        f'<section id="s{number}">\n  <title>{sentence()}</title>\n{paragraphs}'
+        f'  <ul>\n{items}  </ul>\n  <note type="other" othertype="{" ".join(rng.choices(words, k=4))}">{sentence()}</note>\n</section>\n'
     )
 
 
@@ -253,6 +266,13 @@ if sys.argv[1].endswith(".docx"):
     sys.exit()
 if sys.argv[1].endswith(".xlsx"):
     write_workbook(sys.argv[1], target)
+    sys.exit()
+if sys.argv[1].endswith(".dita"):
+    topic, size = ['<?xml version="1.0" encoding="UTF-8"?>\n<topic id="page" xml:lang="en">\n<title>Page</title>\n<body>\n'], 0
+    while size < target:
+        topic.append(section_of_topic(len(topic)))
+        size += len(topic[-1].encode())
+    open(sys.argv[1], "w", encoding="utf-8").write("".join(topic) + "</body>\n</topic>\n")
     sys.exit()
 if sys.argv[1].endswith(".html"):
     page, size = ['<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Page</title></head>\n<body>\n'], 0

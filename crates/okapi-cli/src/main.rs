@@ -10,7 +10,7 @@ use okapi_core::{
     Encoding, Event, Filter, MergeReport, Params, Translations, decode, decode_as, encode,
     language_tag, merge,
 };
-use okapi_html::HtmlFilter;
+use okapi_html::{HtmlFilter, Subfilter, XmlConfig, XmlStreamFilter};
 use okapi_json::JsonFilter;
 use okapi_openxml::{
     DocumentKind, ExcelConfig, ExcelFilter, Package, PartEvent, PowerPointConfig, PowerPointFilter,
@@ -26,7 +26,7 @@ Usage:
 extract writes <file>.xlf, and merge writes <name>.out.<extension>.
 
 Options:
-  -f <format>    json, html, xhtml, docx, xlsx or pptx, if the file name does not tell
+  -f <format>    json, html, xhtml, xml, dita, docx, xlsx or pptx, if the file name does not tell
   -c <config>    a filter configuration of Okapi (.fprm)
   -ie <encoding> for documents that do not name their encoding (UTF-8)
   -o <output>    another output file";
@@ -126,27 +126,43 @@ fn load_filter(arguments: &Arguments, file: &Path) -> Result<Box<dyn Filter>> {
         ("html" | "htm" | "xhtml", Some(config)) => {
             Box::new(HtmlFilter::new(okapi_html::Config::from_yaml(&config)?))
         }
+        ("xml", None) => Box::new(XmlStreamFilter::new(XmlConfig::default())?),
+        ("dita" | "ditamap", None) => Box::new(XmlStreamFilter::new(XmlConfig::dita())?),
+        ("xml" | "dita" | "ditamap", Some(config)) => {
+            Box::new(xml_filter(arguments, XmlConfig::from_yaml(&config)?)?)
+        }
         _ => return Err(format!("{}: unknown format, see -f", file.display()).into()),
     })
 }
 
+fn xml_filter(arguments: &Arguments, config: XmlConfig) -> Result<XmlStreamFilter> {
+    XmlStreamFilter::with_subfilters(config, |name| load_subfilter(arguments, name))
+}
+
 /// The filter with one of Okapi's names. Like a configuration of Okapi, `okf_html@name`
 /// is in the file `okf_html@name.fprm` beside the one that mentions it.
-fn load_subfilter(arguments: &Arguments, name: &str) -> Result<Arc<HtmlFilter>> {
-    let config = match name {
-        "okf_html" => okapi_html::Config::html(),
-        "okf_html-wellFormed" => okapi_html::Config::xhtml(),
-        _ if name.starts_with("okf_html@") && !name.contains(['/', '\\']) => {
-            let directory = arguments.config.as_deref().and_then(Path::parent);
-            let path = directory
-                .unwrap_or(Path::new(""))
-                .join(format!("{name}.fprm"));
-            let config = fs::read_to_string(&path).map_err(at(&path))?;
-            okapi_html::Config::from_yaml(&config)?
-        }
-        _ => return Err(format!("the subfilter {name} is not supported").into()),
-    };
-    Ok(Arc::new(HtmlFilter::new(config)))
+fn load_subfilter(arguments: &Arguments, name: &str) -> Result<Subfilter> {
+    let xml = |config| -> Result<Subfilter> { Ok(Arc::new(XmlStreamFilter::new(config)?)) };
+    let html = |config| -> Result<Subfilter> { Ok(Arc::new(HtmlFilter::new(config))) };
+    match name {
+        "okf_html" => return html(okapi_html::Config::html()),
+        "okf_html-wellFormed" => return html(okapi_html::Config::xhtml()),
+        "okf_xmlstream" => return xml(XmlConfig::default()),
+        "okf_xmlstream-dita" => return xml(XmlConfig::dita()),
+        _ => {}
+    }
+    let (filter, _) = name.split_once('@').unwrap_or_default();
+    if !matches!(filter, "okf_html" | "okf_xmlstream") || name.contains(['/', '\\']) {
+        return Err(format!("the subfilter {name} is not supported").into());
+    }
+    let directory = arguments.config.as_deref().and_then(Path::parent);
+    let directory = directory.unwrap_or(Path::new(""));
+    let path = directory.join(format!("{name}.fprm"));
+    let config = fs::read_to_string(&path).map_err(at(&path))?;
+    match filter {
+        "okf_html" => html(okapi_html::Config::from_yaml(&config)?),
+        _ => xml(XmlConfig::from_yaml(&config)?),
+    }
 }
 
 /// Decodes a document. The last value is the name of the encoding, in the document's

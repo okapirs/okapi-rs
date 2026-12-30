@@ -27,17 +27,17 @@ puts the translation back without touching anything else.
 - **A small library.** No JVM, no `unsafe` code of its own, and a `Filter` trait for further formats.
 
 > [!NOTE]
-> This is an experiment that asks how fast Okapi can be. It covers JSON, HTML, DOCX, XLSX
-> and PPTX. It is not affiliated with the Okapi Framework.
+> This is an experiment that asks how fast Okapi can be. It covers JSON, HTML, XML with DITA,
+> DOCX, XLSX and PPTX. It is not affiliated with the Okapi Framework.
 
 ## Time saved
 
-Extracting and merging 1,000 files each of JSON, HTML, DOCX, XLSX and PPTX takes Okapi **5 minutes
-and 44 seconds** and okapi-rs **51 seconds**. That is about a seventh of the time.
+Extracting and merging 1,000 files each of JSON, HTML, DITA, DOCX, XLSX and PPTX takes Okapi
+**6 minutes and 17 seconds** and okapi-rs **56 seconds**. That is about a seventh of the time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-  <img src="assets/speed-light.svg" width="800" alt="Seconds to process 1,000 files of 25 KB, Okapi and okapi-rs. JSON extract: 7.7 and 0.3. JSON merge: 17.4 and 2.5. HTML extract: 19.6 and 1.3. HTML merge: 31.4 and 3.6. DOCX extract: 38.8 and 3.4. DOCX merge: 70.5 and 14.3. XLSX extract: 28.9 and 3.2. XLSX merge: 65.2 and 12.2. PPTX extract: 22.4 and 2.8. PPTX merge: 41.8 and 7.9.">
+  <img src="assets/speed-light.svg" width="800" alt="Seconds to process 1,000 files of 25 KB, Okapi and okapi-rs. JSON extract: 7.7 and 0.3. JSON merge: 17.4 and 2.5. HTML extract: 19.6 and 1.3. HTML merge: 31.4 and 3.6. DITA extract: 11.6 and 0.9. DITA merge: 22.0 and 3.5. DOCX extract: 38.8 and 3.4. DOCX merge: 70.5 and 14.3. XLSX extract: 28.9 and 3.2. XLSX merge: 65.2 and 12.2. PPTX extract: 22.4 and 2.8. PPTX merge: 41.8 and 7.9.">
 </picture>
 
 | | Okapi | okapi-rs | Time saved | |
@@ -46,6 +46,8 @@ and 44 seconds** and okapi-rs **51 seconds**. That is about a seventh of the tim
 | Merge 1,000 JSON files | 17.4 s | 2.5 s | 15.0 s | 7× |
 | Extract 1,000 HTML files | 19.6 s | 1.3 s | 18.3 s | 15× |
 | Merge 1,000 HTML files | 31.4 s | 3.6 s | 27.8 s | 9× |
+| Extract 1,000 DITA files | 11.6 s | 0.94 s | 10.7 s | 12× |
+| Merge 1,000 DITA files | 22.0 s | 3.5 s | 18.4 s | 6× |
 | Extract 1,000 DOCX files | 38.8 s | 3.4 s | 35.3 s | 11× |
 | Merge 1,000 DOCX files | 70.5 s | 14.3 s | 56.2 s | 5× |
 | Extract 1,000 XLSX files | 28.9 s | 3.2 s | 25.7 s | 9× |
@@ -59,7 +61,7 @@ disk, median of three runs or more on an Intel Core i7-4790 with Okapi 1.49.0-SN
 starts and warms up only once. okapi-rs extracts them in one process and starts a new one for each
 merge. For a single file, most of Okapi's time is the start of the JVM.
 
-All 5,000 XLIFF files were identical. The merged files are not, because okapi-rs keeps the formatting
+All 6,000 XLIFF files were identical. The merged files are not, because okapi-rs keeps the formatting
 of the original and Okapi does not. To repeat the measurements, run
 [`batch.py`](oracle/bench/batch.py), with 1 as the number of files for the single file.
 
@@ -100,7 +102,7 @@ Most of this comes from not copying. Okapi stores everything around the text in 
 objects; here a text unit only records which bytes of the input it came from, and text
 without escapes is a slice of the input.
 
-These are five formats on one machine, which says nothing about other filters. To repeat the
+These are six formats on one machine, which says nothing about other filters. To repeat the
 measurements, see [`oracle/bench`](oracle/bench) and
 [`bench.rs`](crates/okapi-cli/examples/bench.rs).
 
@@ -125,9 +127,12 @@ okapi-rs merge letter.docx letter.docx.xlf
 | --- | --- |
 | `-sl`, `-tl` | Source and target language |
 | `-c <config>` | A filter configuration of Okapi (`.fprm`) |
-| `-f <format>` | `json`, `html`, `xhtml`, `docx`, `xlsx` or `pptx`, if the extension does not show it |
+| `-f <format>` | `json`, `html`, `xhtml`, `xml`, `dita`, `docx`, `xlsx` or `pptx`, if the extension does not show it |
 | `-ie <encoding>` | For documents that do not name their encoding, UTF-8 by default |
 | `-o <output>` | Another output file |
+
+XML files (`.xml`, `.dita` and `.ditamap`) go through Okapi's XML stream filter, `okf_xmlstream`.
+For `.xml`, Tikal chooses another one, `okf_xml` with ITS rules, unless it gets `-fc okf_xmlstream`.
 
 ## How it works
 
@@ -139,8 +144,8 @@ okapi-rs merge letter.docx letter.docx.xlf
 | Crate | What it does |
 | --- | --- |
 | [`okapi-core`](crates/okapi-core) | Text units with inline codes, the `Filter` trait, merging, `.fprm` configurations |
-| [`okapi-json`](crates/okapi-json) | Okapi's JSON filter (`okf_json`) with all its options, and HTML as its subfilter |
-| [`okapi-html`](crates/okapi-html) | Okapi's HTML filter (`okf_html`) with its YAML configurations, but no subfilters of its own |
+| [`okapi-json`](crates/okapi-json) | Okapi's JSON filter (`okf_json`) with all its options, and HTML or XML as its subfilter |
+| [`okapi-html`](crates/okapi-html) | Okapi's HTML filter (`okf_html`) and XML stream filter (`okf_xmlstream`, also for DITA) with their YAML configurations. XML can have HTML or XML in its CDATA sections, texts and attributes |
 | [`okapi-openxml`](crates/okapi-openxml) | Okapi's Office filter (`okf_openxml`), for DOCX, XLSX and PPTX with nearly all options; reads and rewrites the ZIP package |
 | [`okapi-xliff`](crates/okapi-xliff) | Writes XLIFF 1.2 the way Okapi does, and reads it back |
 | [`okapi-cli`](crates/okapi-cli) | The `okapi-rs` command |
@@ -175,6 +180,7 @@ tu2: An okapi is not a zebra.
 for byte and the merged strings one by one. It covers the files in Okapi's test suite and
 random ones, valid and broken, from `oracle/generate.py` (seven configurations),
 `oracle/generate_html.py` (ten), `oracle/generate_embedded.py` with one inside the other,
+`oracle/generate_xml.py` (two dozen),
 `oracle/generate_docx.py` (eight), `oracle/generate_xlsx.py` (eight) and
 `oracle/generate_pptx.py` (four). `cargo test` needs no Java: it checks against files Tikal
 wrote, and includes cases from Okapi's own filter tests.
@@ -182,6 +188,14 @@ wrote, and includes cases from Okapi's own filter tests.
 Of the 136 different HTML files in Okapi's repository, 129 give the same XLIFF in every
 configuration. The other seven are not in UTF-8 and say so, which okapi-rs believes and
 Tikal does not: told the encoding with `-ie`, it gives the same XLIFF for these too.
+
+All of the 1,700 different XML and DITA files there give the same XLIFF in the four
+configurations tried with each of them, and so does a sample of 113 in all others, but for two files
+on which a pattern in one configuration never ends in Okapi. The merged strings are the same too,
+except where Okapi loses text that is inside another text, tears an element apart that is, or loses
+whitespace that `xml:space` asks to keep. All 113 are still well-formed from okapi-rs and say what
+the translation does, in every configuration that Okapi can finish. Of 90 random files, valid and broken, every merged one says what the translation does from
+okapi-rs, and 40 from Okapi.
 
 Of the 592 different DOCX files there that Tikal can read, 590 give the same XLIFF in every
 configuration. The other two have private use characters in their text that Okapi needs for itself
@@ -213,7 +227,7 @@ A merge is where the two differ most. Okapi rebuilds the document, which collaps
 whitespace, adds quotes and a `<meta>` tag, and can move or drop badly nested tags.
 okapi-rs copies everything but the translated text and the language from the input. What
 lies inside a text without being part of it ends up after that text once the text has been
-translated: a CDATA section, a declaration such as `<!ENTITY>`, and for XHTML a block
+translated, or before the next inline code: a CDATA section, a declaration such as `<!ENTITY>`, and for XHTML a block
 inside inline text (`one <b>two <address>x</address> three</b>`). In DOCX, tracked changes
 are accepted in the paragraphs that are translated. In XLSX, the names of table columns
 change with their headers, also in formulas, as Excel would not open the file otherwise. If the
