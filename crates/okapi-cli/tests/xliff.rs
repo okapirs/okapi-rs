@@ -251,21 +251,43 @@ fn unchanged_segments_stay_as_they_are() {
 
 /// The same code can be in several segments, each time with something else about it.
 #[test]
-fn moved_segments_keep_their_codes() {
-    let segment = |mid, text| format!("<mrk mtype=\"seg\" mid=\"{mid}\">{text}</mrk>");
-    let (one, two) = ("a<x id=\"1\" xid=\"7\"/>", "b<x id=\"1\" xid=\"8\"/>");
-    let source = format!("{} {}", segment(1, one), segment(2, two));
-    let shown =
-        |mid, text| format!("<mrk mid=\"{mid}\" mtype=\"seg\">{text}<ph id=\"1\"></ph></mrk>");
-    check(
-        &source,
-        (
-            &format!("{} {}", shown(1, "a"), shown(2, "b")),
-            &format!("{} {}", shown(2, "c"), shown(1, "a")),
-        ),
-        &format!("{} {}", segment(2, &two.replace('b', "c")), segment(1, one)),
-        &[IssueKind::SegmentsChanged],
-    );
+fn segments_keep_their_codes() {
+    let segment = |mid, text: &str| format!("<mrk mtype=\"seg\" mid=\"{mid}\">{text}</mrk>");
+    let shown = |mid, text: &str| format!("<mrk mid=\"{mid}\" mtype=\"seg\">{text}</mrk>");
+    let code = |text, xid| format!("{text}<x id=\"1\" xid=\"{xid}\"/>");
+    let shown_code = |text| format!("{text}<ph id=\"1\"></ph>");
+    let (a, b, c, d) = ("a", "b", "c", "d");
+    let source = format!("{} {}", segment(1, &code(a, 7)), segment(2, &code(b, 8)));
+    let all = format!("{} {}", shown(1, &shown_code(a)), shown(2, &shown_code(b)));
+    let check = |translation: String, expected: String| {
+        check(
+            &source,
+            (&all, &translation),
+            &expected,
+            &[IssueKind::SegmentsChanged],
+        );
+    };
+    // Moved ones, whether they are changed or not.
+    for (one, two) in [(a, b), (a, c), (c, b), (c, d)] {
+        check(
+            format!(
+                "{} {}",
+                shown(2, &shown_code(two)),
+                shown(1, &shown_code(one))
+            ),
+            format!(
+                "{} {}",
+                segment(2, &code(two, 8)),
+                segment(1, &code(one, 7))
+            ),
+        );
+    }
+    // Joined ones.
+    let joined = format!("{} {}", shown_code(a), shown_code(b));
+    let expected = format!("{} {}", code(a, 7), code(b, 8));
+    check(shown(1, &joined), segment(1, &expected));
+    check(shown(2, &joined), segment(2, &expected));
+    check(joined, expected);
 }
 
 /// Those in others are not allowed, but nothing may be there twice.
@@ -289,19 +311,41 @@ fn segments_in_segments_are_not_repeated() {
 /// A target can lack segments until somebody translates them.
 #[test]
 fn missing_segments_can_be_added() {
-    let input = document(
-        "<trans-unit id=\"1\"><source>a b</source><seg-source><mrk mtype=\"seg\" mid=\"1\">a</mrk> \
-         <mrk mtype=\"seg\" mid=\"2\">b</mrk></seg-source><target><mrk mtype=\"seg\" mid=\"2\">B\
-         </mrk></target></trans-unit>",
-    );
-    let new = "<target><mrk mtype=\"seg\" mid=\"1\">A</mrk> <mrk mtype=\"seg\" mid=\"2\">B</mrk>";
-    let (output, issues) = change(&XliffFilter::default(), &input, |xliff| {
-        let two = "<mrk mid=\"2\" mtype=\"seg\">B</mrk>";
-        assert!(xliff.contains(two), "{xliff}");
-        xliff.replace(two, &format!("<mrk mid=\"1\" mtype=\"seg\">A</mrk> {two}"))
-    });
-    assert_eq!(issues, []);
-    assert!(output.contains(new), "{output}");
+    let segment = |mid, text: &str| format!("<mrk mtype=\"seg\" mid=\"{mid}\">{text}</mrk>");
+    let shown = |mid, text: &str| format!("<mrk mid=\"{mid}\" mtype=\"seg\">{text}</mrk>");
+    let (a, b) = ("a<x id=\"1\" xid=\"7\"/>", "b<x id=\"1\" xid=\"8\"/>");
+    let (shown_a, shown_b) = ("a<ph id=\"1\"></ph>", "b<ph id=\"1\"></ph>");
+    let (one, two, three) = (segment(1, a), segment(2, b), segment(3, "c"));
+    let new = format!("{} {}", shown(1, shown_a), shown(2, shown_b));
+    let cases = [
+        (two.clone(), shown(2, shown_b), vec![]),
+        (one.clone(), shown(1, shown_a), vec![]),
+        // Nothing may go or move without a word.
+        (
+            format!("{one} {two} {three}"),
+            format!("{new} {}", shown(3, "c")),
+            vec![IssueKind::SegmentsChanged],
+        ),
+        (
+            format!("{two} {one}"),
+            format!("{} {}", shown(2, shown_b), shown(1, shown_a)),
+            vec![IssueKind::SegmentsChanged],
+        ),
+    ];
+    for (target, shown, expected) in cases {
+        let input = document(&format!(
+            "<trans-unit id=\"1\"><source>{a} {b}</source><seg-source>{one} {two}</seg-source>\
+             <target>{target}</target></trans-unit>"
+        ));
+        let (output, issues) = change(&XliffFilter::default(), &input, |xliff| {
+            let (before, target) = xliff.split_at(xliff.find("<target").unwrap());
+            assert!(target.contains(&shown), "{shown} is not in {target}");
+            format!("{before}{}", target.replacen(&shown, &new, 1))
+        });
+        assert_eq!(issues, expected, "{target}");
+        let new = format!("<target>{one} {two}</target>");
+        assert!(output.contains(&new), "{output}");
+    }
 }
 
 #[test]

@@ -53,14 +53,16 @@ use write::Languages;
 ///   do segments of Trados Studio. Only changed ones get another state (`conf`), where Okapi gives
 ///   each segment that of the unit;
 /// - segments stay where they are if the translation has them, also where Okapi joins them. Those
-///   that it does not change stay as they are, too. If it has other segments, that is reported as
-///   [`SegmentsChanged`](okapi_core::IssueKind::SegmentsChanged);
+///   that it does not change stay as they are, too, unless codes are misplaced or a segment has
+///   others in it, which the XLIFF shows one after another. If the translation has other segments,
+///   that is reported as [`SegmentsChanged`](okapi_core::IssueKind::SegmentsChanged), but not if it
+///   only adds those of the source that the target lacks;
 /// - a code that the document does not have is left out, with
 ///   [`UnknownCode`](okapi_core::IssueKind::UnknownCode);
 /// - if the codes of a translation cannot be nested as elements, they are written after its text,
 ///   with [`MisplacedCodes`](okapi_core::IssueKind::MisplacedCodes);
 /// - comments, elements that are not XLIFF and the marks of comments in Trados Studio are lost in a
-///   target that changes, but for those in its segments that do not. They are in none of the texts.
+///   target that changes, but for those in its segments that stay as they are. They are in none of the texts.
 #[derive(Debug, Clone, Default)]
 pub struct XliffFilter {
     config: XliffConfig,
