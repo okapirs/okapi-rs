@@ -227,6 +227,43 @@ fn marked_text_stays_marked() {
     check(source, (&whole, &new), expected, &[]);
 }
 
+/// The translation does not show everything in a segment.
+#[test]
+fn unchanged_segments_stay_as_they_are() {
+    let one = "<mrk mtype=\"seg\"  mid=\"1\"><mrk mtype=\"x-sdl-comment\" cid=\"c\">a</mrk>\n \
+               <!-- c --><x id=\"1\" /></mrk>";
+    let source = format!("{one} <mrk mtype=\"seg\" mid=\"2\">b</mrk>");
+    let two = "<mrk mid=\"2\" mtype=\"seg\">b</mrk>";
+    check(
+        &source,
+        (two, "<mrk mid=\"2\" mtype=\"seg\">c</mrk>"),
+        &format!("{one} <mrk mtype=\"seg\" mid=\"2\">c</mrk>"),
+        &[],
+    );
+    // The second one is a part of the first now.
+    check(
+        &source,
+        (&format!("</mrk> {two}"), " b</mrk>"),
+        "<mrk mtype=\"seg\"  mid=\"1\">a <x id=\"1\" /> b</mrk>",
+        &[IssueKind::SegmentsChanged],
+    );
+}
+
+#[test]
+fn only_targets_of_units_are_written() {
+    let input = document(
+        "<trans-unit id=\"1\"><source>a</source><m:meta xmlns:m=\"m\"><m:target>b</m:target></m:meta>\
+         <target>c</target></trans-unit><trans-unit id=\"2\"><source/></trans-unit>\
+         <trans-unit id=\"3\"><source></source><target> </target></trans-unit>",
+    );
+    let (output, issues) = change(&XliffFilter::default(), &input, |xliff| {
+        assert!(xliff.contains(">c</target>"), "{xliff}");
+        xliff.replace(">c</target>", ">d</target>")
+    });
+    assert_eq!(issues, []);
+    assert_eq!(output, input.replace(">c<", ">d<"));
+}
+
 /// The text of a `<sub>` is a part of the text around it.
 #[test]
 fn texts_in_codes_are_translated() {
@@ -353,6 +390,9 @@ fn what_is_no_xliff_is_an_error() {
         &good.replace("</source>", "</g></source>"),
         &good.replace("version=\"1.2\"", "version=\"2.0\""),
         &good.replace("<source>a</source>", &many),
+        &format!("<xliff version=\"1.2\">{unit}</xliff>"),
+        &format!("<xliff version=\"1.2\"><group>{unit}</group></xliff>"),
+        &good.replace("</file>", &format!("</file>{unit}")),
         // Okapi reads only what is well-formed.
         &good.replace("id=\"1\"", "id=\"1\" id=\"2\""),
         &good.replace("id=\"1\"", "id=\"1\"resname=\"b\""),
