@@ -59,8 +59,8 @@ use write::Languages;
 ///   [`UnknownCode`](okapi_core::IssueKind::UnknownCode);
 /// - if the codes of a translation cannot be nested as elements, they are written after its text,
 ///   with [`MisplacedCodes`](okapi_core::IssueKind::MisplacedCodes);
-/// - comments, elements that are not XLIFF and the marks of comments in Trados Studio are lost in
-///   a segment that changes, or in a target without segments, as they are in none of the texts.
+/// - comments, elements that are not XLIFF and the marks of comments in Trados Studio are lost in a
+///   target that changes, but for those in its segments that do not. They are in none of the texts.
 #[derive(Debug, Clone, Default)]
 pub struct XliffFilter {
     config: XliffConfig,

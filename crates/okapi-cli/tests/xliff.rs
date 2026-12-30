@@ -249,6 +249,61 @@ fn unchanged_segments_stay_as_they_are() {
     );
 }
 
+/// The same code can be in several segments, each time with something else about it.
+#[test]
+fn moved_segments_keep_their_codes() {
+    let segment = |mid, text| format!("<mrk mtype=\"seg\" mid=\"{mid}\">{text}</mrk>");
+    let (one, two) = ("a<x id=\"1\" xid=\"7\"/>", "b<x id=\"1\" xid=\"8\"/>");
+    let source = format!("{} {}", segment(1, one), segment(2, two));
+    let shown =
+        |mid, text| format!("<mrk mid=\"{mid}\" mtype=\"seg\">{text}<ph id=\"1\"></ph></mrk>");
+    check(
+        &source,
+        (
+            &format!("{} {}", shown(1, "a"), shown(2, "b")),
+            &format!("{} {}", shown(2, "c"), shown(1, "a")),
+        ),
+        &format!("{} {}", segment(2, &two.replace('b', "c")), segment(1, one)),
+        &[IssueKind::SegmentsChanged],
+    );
+}
+
+/// Those in others are not allowed, but nothing may be there twice.
+#[test]
+fn segments_in_segments_are_not_repeated() {
+    let (output, _) = change(
+        &XliffFilter::default(),
+        &document(
+            "<trans-unit id=\"1\"><source>s</source><target><mrk mtype=\"seg\" mid=\"1\">a<mrk \
+             mtype=\"seg\" mid=\"2\">b</mrk>c</mrk> <mrk mtype=\"seg\" mid=\"3\">d</mrk></target>\
+             </trans-unit>",
+        ),
+        |xliff| xliff.replace(">d</mrk>", ">e</mrk>"),
+    );
+    let (_, target) = output.split_once("<target").unwrap();
+    let texts = target.split('<').filter_map(|part| part.split_once('>'));
+    let text: String = texts.map(|(_, text)| text).collect();
+    assert_eq!(text.replace(' ', ""), "abce", "{output}");
+}
+
+/// A target can lack segments until somebody translates them.
+#[test]
+fn missing_segments_can_be_added() {
+    let input = document(
+        "<trans-unit id=\"1\"><source>a b</source><seg-source><mrk mtype=\"seg\" mid=\"1\">a</mrk> \
+         <mrk mtype=\"seg\" mid=\"2\">b</mrk></seg-source><target><mrk mtype=\"seg\" mid=\"2\">B\
+         </mrk></target></trans-unit>",
+    );
+    let new = "<target><mrk mtype=\"seg\" mid=\"1\">A</mrk> <mrk mtype=\"seg\" mid=\"2\">B</mrk>";
+    let (output, issues) = change(&XliffFilter::default(), &input, |xliff| {
+        let two = "<mrk mid=\"2\" mtype=\"seg\">B</mrk>";
+        assert!(xliff.contains(two), "{xliff}");
+        xliff.replace(two, &format!("<mrk mid=\"1\" mtype=\"seg\">A</mrk> {two}"))
+    });
+    assert_eq!(issues, []);
+    assert!(output.contains(new), "{output}");
+}
+
 #[test]
 fn only_targets_of_units_are_written() {
     let input = document(
@@ -410,11 +465,11 @@ fn what_is_no_xliff_is_an_error() {
         let start: String = bad.chars().take(300).collect();
         assert!(result.is_err(), "{start}");
     }
-    assert!(
-        XliffFilter::default()
-            .extract(&good, options("a.xlf"))
-            .is_ok()
-    );
+    let other = "<e:group xmlns:e=\"e\"><e:trans-unit/></e:group><file ";
+    for good in [&good, &good.replacen("<file ", other, 1)] {
+        let result = XliffFilter::default().extract(good, options("a.xlf"));
+        assert!(result.is_ok(), "{good}");
+    }
 }
 
 /// Nothing takes more than linear time.

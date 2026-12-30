@@ -5,7 +5,7 @@
 //! codes would break it gets them after its text.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 
 use okapi_core::{
@@ -228,7 +228,11 @@ impl UnitMerge<'_> {
         let own_target = own_target.filter(|own| self.has_targets && !own.content.is_empty());
         let extracted = own_target.map_or(&unit.source, |own| &own.content);
         let has_segments = extracted.is_segmented || unit.source.is_segmented;
-        if extracted.is_segmented && !segment_ids(extracted).eq(segment_ids(&translated.content)) {
+        // A target can still lack segments of the source.
+        let has_those_of = |own: &Container<'_>| {
+            own.is_segmented && segment_ids(own).eq(segment_ids(&translated.content))
+        };
+        if extracted.is_segmented && !has_those_of(extracted) && !has_those_of(&unit.source) {
             issues.push(IssueKind::SegmentsChanged);
         }
 
@@ -256,12 +260,14 @@ impl UnitMerge<'_> {
             let codes = Codes {
                 target: own_target.map(|own| &own.content),
                 source: &unit.source,
+                unchanged: match own_target {
+                    Some(own) if has_segments => {
+                        unchanged_segments(&own.content, &translated.content)
+                    }
+                    _ => HashMap::new(),
+                },
             };
-            let mut content = codes.restore(new, &mut issues);
-            if let Some(own) = own_target.filter(|_| has_segments && !content.is_misplaced) {
-                content.unchanged = unchanged_segments(&own.content, &translated.content);
-            }
-            content
+            codes.restore(new, &mut issues)
         });
         let is_changed = content.is_some() || !attributes.is_empty();
         if is_changed {
@@ -438,14 +444,14 @@ impl UnitMerge<'_> {
 struct Codes<'t, 'x> {
     target: Option<&'t Container<'x>>,
     source: &'t Container<'x>,
+    /// See [`Restored::unchanged`].
+    unchanged: HashMap<String, Range<usize>>,
 }
 
 struct Restored<'t, 'x> {
     parts: Vec<Part<'t, 'x>>,
     /// Whether a code is there more than once.
     repeats: bool,
-    /// Whether the codes are after the text, as they cannot be where the translation has them.
-    is_misplaced: bool,
     /// Where the segments are that can stay as they are, with everything that the translation
     /// does not show.
     unchanged: HashMap<String, Range<usize>>,
@@ -453,7 +459,7 @@ struct Restored<'t, 'x> {
 
 impl<'t, 'x> Codes<'t, 'x> {
     /// Looks up the codes of a translation.
-    fn restore(&self, pieces: Vec<Piece<'t>>, issues: &mut Vec<IssueKind>) -> Restored<'t, 'x> {
+    fn restore(mut self, pieces: Vec<Piece<'t>>, issues: &mut Vec<IssueKind>) -> Restored<'t, 'x> {
         let by_key = |container: &'t Container<'x>| {
             let mut codes: HashMap<_, Vec<_>> = HashMap::new();
             for code in codes_of(container) {
@@ -463,6 +469,21 @@ impl<'t, 'x> Codes<'t, 'x> {
         };
         let of_source = by_key(self.source);
         let of_target = self.target.map(by_key).unwrap_or_default();
+        // A segment that stays keeps its own codes, wherever it is now.
+        let (mut of_unchanged, mut of_changed) = (HashMap::new(), HashMap::new());
+        for part in self.target.iter().flat_map(|target| &target.parts) {
+            let id = part.id.as_deref();
+            let own = id.filter(|&id| self.unchanged.contains_key(id));
+            let codes = match own {
+                Some(id) => of_unchanged.entry(id).or_default(),
+                None => &mut of_changed,
+            };
+            for code in &part.fragment.codes {
+                let same: &mut VecDeque<_> = codes.entry(key(code)).or_default();
+                same.push_back(code);
+            }
+        }
+        let mut segment_codes = None;
         let mut reported = HashSet::new();
         let mut report = |kind: IssueKind| {
             if reported.insert(kind.clone()) {
@@ -492,17 +513,29 @@ impl<'t, 'x> Codes<'t, 'x> {
         for piece in pieces {
             match piece {
                 Piece::Text(text) => push_text(&mut parts, text),
-                Piece::Segment(id) => parts.push(Part::Segment(id)),
-                Piece::SegmentEnd => parts.push(Part::SegmentEnd),
+                Piece::Segment(id) => {
+                    segment_codes = of_unchanged.remove(id.as_ref());
+                    parts.push(Part::Segment(id));
+                }
+                Piece::SegmentEnd => {
+                    segment_codes = None;
+                    parts.push(Part::SegmentEnd);
+                }
                 Piece::Code(key) => {
-                    let found = of_target.get(&key).or_else(|| of_source.get(&key));
-                    let Some(codes) = found else {
+                    let own = of_target.get(&key);
+                    let Some(codes) = own.or_else(|| of_source.get(&key)) else {
                         report(IssueKind::UnknownCode(key.1.into_owned()));
                         continue;
                     };
                     let id = key.1.clone();
+                    let unused = segment_codes.as_mut().unwrap_or(&mut of_changed);
+                    let unused = unused.get_mut(&key).and_then(VecDeque::pop_front);
                     let used = uses.entry(key).or_default();
-                    let code = codes.get(*used).copied().unwrap_or_else(|| {
+                    let code = match own {
+                        Some(_) => unused,
+                        None => codes.get(*used).copied(),
+                    };
+                    let code = code.unwrap_or_else(|| {
                         repeats = true;
                         report(IssueKind::RepeatedCode(id.into_owned()));
                         codes[0]
@@ -538,8 +571,7 @@ impl<'t, 'x> Codes<'t, 'x> {
                 report(IssueKind::MissingCode(id.into_owned()));
             }
         }
-        let is_misplaced = !is_nested(&parts);
-        if is_misplaced {
+        if !is_nested(&parts) {
             report(IssueKind::MisplacedCodes);
             repeats = false;
             let mut texts = Vec::with_capacity(parts.len());
@@ -552,6 +584,7 @@ impl<'t, 'x> Codes<'t, 'x> {
             }
             parts = texts;
             parts.extend(expected.map(Part::Code));
+            self.unchanged.clear();
         }
         if has_lost {
             report(IssueKind::LostCharacters);
@@ -559,8 +592,7 @@ impl<'t, 'x> Codes<'t, 'x> {
         Restored {
             parts,
             repeats,
-            is_misplaced,
-            unchanged: HashMap::new(),
+            unchanged: self.unchanged,
         }
     }
 }
@@ -649,7 +681,14 @@ fn unchanged_segments(old: &Container<'_>, new: &Container<'_>) -> HashMap<Strin
     let changed = changed_segments(Some(old), new);
     let segments = old.parts.iter().filter(|part| !part.start.is_empty());
     let segments = segments.filter_map(|part| Some((part.id.as_deref()?, part)));
+    // Another one can be in it, which comes before it as it ends first.
+    let mut last = 0;
     segments
+        .filter(|(_, part)| {
+            let is_outside = part.start.start >= last;
+            last = last.max(part.start.start);
+            is_outside
+        })
         .filter(|(id, _)| !changed.contains(id))
         .map(|(id, part)| (id.to_owned(), part.start.start..part.end))
         .collect()
