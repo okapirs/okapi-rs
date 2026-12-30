@@ -35,24 +35,32 @@ use write::Languages;
 ///   unique, where Okapi can write another code;
 /// - a unit without a target shows its source there also if it has matches for single segments
 ///   (`<alt-trans mid="…">`), where Okapi shows empty segments;
+/// - a `<target>` after a `<note>`, an `<alt-trans>` or another element also counts, where Okapi
+///   shows the source, but not one inside of another element;
+/// - whether the targets of a `<file>` are in the language to translate into is up to its own
+///   `target-language`, which has to be the same code (`pl` and `pl-PL`, but not `pol`), where
+///   Okapi can take that of the file before. If they are not, the source is shown instead, as
+///   in Okapi;
 /// - with [`XliffConfig::skip_unsegmented`], segments also count if their elements have a prefix;
 /// - a unit whose only target is an empty one after an `<alt-trans>` has none.
 ///
 /// A text with more than 6,127 codes is an error, as in Okapi, and so is a file that is not XLIFF
-/// 1.x or not well-formed.
+/// 1.x, is not well-formed or has units outside of any `<file>`.
 ///
 /// A merge changes targets only, where Okapi writes the whole document again:
 ///
 /// - targets that the translation does not change stay as they are, with their markup, and so
 ///   do segments of Trados Studio. Only changed ones get another state (`conf`), where Okapi gives
 ///   each segment that of the unit;
-/// - segments stay where they are if the translation has them, also where Okapi joins them;
+/// - segments stay where they are if the translation has them, also where Okapi joins them. Those
+///   that it does not change stay as they are, too. If it has other segments, that is reported as
+///   [`SegmentsChanged`](okapi_core::IssueKind::SegmentsChanged);
 /// - a code that the document does not have is left out, with
 ///   [`UnknownCode`](okapi_core::IssueKind::UnknownCode);
 /// - if the codes of a translation cannot be nested as elements, they are written after its text,
 ///   with [`MisplacedCodes`](okapi_core::IssueKind::MisplacedCodes);
-/// - comments and elements that are not XLIFF are lost in a target that changes, as they are in
-///   none of the texts.
+/// - comments, elements that are not XLIFF and the marks of comments in Trados Studio are lost in
+///   a segment that changes, or in a target without segments, as they are in none of the texts.
 #[derive(Debug, Clone, Default)]
 pub struct XliffFilter {
     config: XliffConfig,

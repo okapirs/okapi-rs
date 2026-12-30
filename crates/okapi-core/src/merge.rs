@@ -49,6 +49,9 @@ pub enum IssueKind {
     UnknownCode(String),
     /// The translation repeats an inline code.
     RepeatedCode(String),
+    /// The translation has other segments than the document, which can also describe them
+    /// somewhere else. They are written as the translation has them.
+    SegmentsChanged,
     /// The document does not allow the inline codes where the translation has them. An
     /// example is the end of an element that began in another unit, before the end of one
     /// that is inside it. In HTML the codes are written as they are. XML has them in the order

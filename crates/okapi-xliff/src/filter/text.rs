@@ -368,6 +368,8 @@ pub(super) struct Segment<'x> {
     pub id: Option<Cow<'x, str>>,
     /// The start tag of the `<mrk>`, if there is one.
     pub start: Range<usize>,
+    /// Where the `<mrk>` ends.
+    pub end: usize,
 }
 
 /// The content of a `<source>` or `<target>`.
@@ -395,6 +397,7 @@ impl<'x> Container<'x> {
                 fragment,
                 id: Some("0".into()),
                 start: 0..0,
+                end: 0,
             }],
             is_segmented: false,
             ids: HashSet::new(),
@@ -435,6 +438,7 @@ impl<'x> Container<'x> {
         fragment: Fragment<'x>,
         id: Option<Cow<'x, str>>,
         start: Range<usize>,
+        end: usize,
     ) {
         if !std::mem::replace(&mut self.is_segmented, true) {
             // What came before is not one after all.
@@ -453,6 +457,7 @@ impl<'x> Container<'x> {
             fragment,
             id: Some(id),
             start,
+            end,
         });
     }
 

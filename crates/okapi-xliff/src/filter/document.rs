@@ -246,6 +246,12 @@ impl<'x, 'c> DocumentReader<'x, 'c> {
                         self.preserve.pop();
                     }
                 }
+                (name @ (b"trans-unit" | b"group" | b"bin-unit"), None) => {
+                    let name = String::from_utf8_lossy(name);
+                    return Err(self
+                        .xml
+                        .error(format!("a <{name}> is outside of any <file>")));
+                }
                 (b"trans-unit", _) => {
                     let unit = self.unit(&tag)?;
                     if let Some(unit) = unit {
@@ -588,7 +594,7 @@ impl<'x, 'c> DocumentReader<'x, 'c> {
                         *whole = content;
                     }
                 }
-                b"target" if unit.target.is_none() => {
+                b"target" if unit.target.is_none() && self.xml.depth == outside + 2 => {
                     let (content, _) = self.content(&mut extra_id)?;
                     unit.preserve_whitespace = self.preserves_here(&tag)?;
                     unit.target = Some(Target {

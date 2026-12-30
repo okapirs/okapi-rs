@@ -221,6 +221,7 @@ impl<'x> ContentReader<'_, 'x> {
                             std::mem::replace(&mut current, Fragment::unbalanced()),
                             id,
                             start,
+                            self.xml.span.end,
                         );
                     }
                     Some(Open::Mark {

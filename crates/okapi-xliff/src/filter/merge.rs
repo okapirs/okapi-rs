@@ -14,7 +14,7 @@ use okapi_core::{
 };
 
 use super::config::XliffConfig;
-use super::document::{DocumentReader, Element, File, Item, Unit, has_targets_in};
+use super::document::{DocumentReader, Element, File, Item, Target, Unit, has_targets_in};
 use super::text::{Code, Container};
 use super::write::file_name;
 use crate::writer::{Escape, escape};
@@ -215,6 +215,10 @@ impl UnitMerge<'_> {
         let Some(translated) = &translation.target else {
             return false;
         };
+        let has_text = |own: &Target<'_>| !own.content.is_empty();
+        if translated.content.is_empty() && !unit.target.as_ref().is_some_and(has_text) {
+            return false;
+        }
         unit.balance();
         let mut issues = Vec::new();
         if own_pieces(&unit.source, false) != pieces(&translation.source, false) {
@@ -224,6 +228,9 @@ impl UnitMerge<'_> {
         let own_target = own_target.filter(|own| self.has_targets && !own.content.is_empty());
         let extracted = own_target.map_or(&unit.source, |own| &own.content);
         let has_segments = extracted.is_segmented || unit.source.is_segmented;
+        if extracted.is_segmented && !segment_ids(extracted).eq(segment_ids(&translated.content)) {
+            issues.push(IssueKind::SegmentsChanged);
+        }
 
         let state = |own: &Option<Cow<'_, str>>, new: &Option<Cow<'_, str>>| {
             let new = new.as_ref().filter(|&new| Some(new) != own.as_ref());
@@ -250,7 +257,11 @@ impl UnitMerge<'_> {
                 target: own_target.map(|own| &own.content),
                 source: &unit.source,
             };
-            codes.restore(new, &mut issues)
+            let mut content = codes.restore(new, &mut issues);
+            if let Some(own) = own_target.filter(|_| has_segments && !content.is_misplaced) {
+                content.unchanged = unchanged_segments(&own.content, &translated.content);
+            }
+            content
         });
         let is_changed = content.is_some() || !attributes.is_empty();
         if is_changed {
@@ -364,7 +375,9 @@ impl UnitMerge<'_> {
                 segments.entry(id.as_ref()).or_insert(&part.start);
             }
         }
-        for part in &content.parts {
+        let mut unchanged = content.unchanged.clone();
+        let mut parts = content.parts.iter();
+        while let Some(part) = parts.next() {
             match part {
                 Part::Text(text) => {
                     escaped.clear();
@@ -389,6 +402,10 @@ impl UnitMerge<'_> {
                     } else if !raw.is_empty() {
                         output.push_span(code.span.clone());
                     }
+                }
+                Part::Segment(id) if unchanged.contains_key(id.as_ref()) => {
+                    output.push_span(unchanged.remove(id.as_ref()).expect("it has it"));
+                    parts.find(|part| matches!(part, Part::SegmentEnd));
                 }
                 Part::Segment(id) => match segments.get(id.as_ref()) {
                     Some(&own) => {
@@ -427,6 +444,11 @@ struct Restored<'t, 'x> {
     parts: Vec<Part<'t, 'x>>,
     /// Whether a code is there more than once.
     repeats: bool,
+    /// Whether the codes are after the text, as they cannot be where the translation has them.
+    is_misplaced: bool,
+    /// Where the segments are that can stay as they are, with everything that the translation
+    /// does not show.
+    unchanged: HashMap<String, Range<usize>>,
 }
 
 impl<'t, 'x> Codes<'t, 'x> {
@@ -516,7 +538,8 @@ impl<'t, 'x> Codes<'t, 'x> {
                 report(IssueKind::MissingCode(id.into_owned()));
             }
         }
-        if !is_nested(&parts) {
+        let is_misplaced = !is_nested(&parts);
+        if is_misplaced {
             report(IssueKind::MisplacedCodes);
             repeats = false;
             let mut texts = Vec::with_capacity(parts.len());
@@ -533,7 +556,12 @@ impl<'t, 'x> Codes<'t, 'x> {
         if has_lost {
             report(IssueKind::LostCharacters);
         }
-        Restored { parts, repeats }
+        Restored {
+            parts,
+            repeats,
+            is_misplaced,
+            unchanged: HashMap::new(),
+        }
     }
 }
 
@@ -610,6 +638,21 @@ fn pieces<'t>(container: &'t Container<'_>, with_segments: bool) -> Vec<Piece<'t
         }
     }
     pieces
+}
+
+fn segment_ids<'t>(container: &'t Container<'_>) -> impl Iterator<Item = &'t str> {
+    container.parts.iter().filter_map(|part| part.id.as_deref())
+}
+
+/// The segments of a target that the translation does not change, and their places.
+fn unchanged_segments(old: &Container<'_>, new: &Container<'_>) -> HashMap<String, Range<usize>> {
+    let changed = changed_segments(Some(old), new);
+    let segments = old.parts.iter().filter(|part| !part.start.is_empty());
+    let segments = segments.filter_map(|part| Some((part.id.as_deref()?, part)));
+    segments
+        .filter(|(id, _)| !changed.contains(id))
+        .map(|(id, part)| (id.to_owned(), part.start.start..part.end))
+        .collect()
 }
 
 /// The ids of the segments that differ.
