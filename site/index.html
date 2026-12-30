@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>okapi-rs: localization filters in Rust</title>
-<meta name="description" content="okapi-rs takes the translatable text out of JSON, HTML, Word, Excel and PowerPoint files as XLIFF 1.2 and puts the translation back. An independent Rust port, not affiliated with the Okapi Framework.">
+<meta name="description" content="okapi-rs takes the translatable text out of JSON, HTML, XML, XLIFF, Word, Excel and PowerPoint files as XLIFF 1.2 and puts the translation back. An independent Rust port, not affiliated with the Okapi Framework.">
 <link rel="canonical" href="{{url}}">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#2a120c">
@@ -49,7 +49,7 @@
   <div>
     <h1>okapi-rs takes the text out and puts the translation back</h1>
     <p>A library and command line tool in Rust, ported from the localization filters of the Okapi Framework.
-    It covers JSON, HTML, DOCX, XLSX and PPTX, writes the same XLIFF 1.2 and needs about {{total_part}} of the time.</p>
+    It covers JSON, HTML, XML, DITA, XLIFF, DOCX, XLSX and PPTX, writes the same XLIFF 1.2 and needs {{total_part}} of the time.</p>
     <p class="actions"><a class="button" href="#start">Install okapi-rs</a> <a href="{{repo}}">Source on GitHub</a></p>
   </div>
 
@@ -72,7 +72,7 @@
 <section id="time">
   <h2>{{total_okapi}} of work, done in {{total_okapi_rs}}</h2>
   <div>
-    <p class="lead">That is how long it takes Okapi and okapi-rs to extract and merge 1,000 files each of JSON, HTML, DOCX, XLSX and PPTX.
+    <p class="lead">That is how long it takes Okapi and okapi-rs to extract and merge 1,000 files each of JSON, HTML, DITA, XLIFF, DOCX, XLSX and PPTX.
     You get {{total_saved}} back every time the job runs.</p>
 
     <div class="chart">
@@ -87,9 +87,9 @@
     Tikal, Okapi’s command line tool, gets all files at once, so it starts and warms up only once.
     okapi-rs extracts them in one process and starts a new one for each merge.
     Office files are compressed: 25 KB is 230 KB of XML for DOCX, 155 KB for XLSX and 83 KB for PPTX.</p>
-    <p>All 5,000 XLIFF files were identical. The merged files are not, because okapi-rs
+    <p>All 7,000 XLIFF files were identical. The merged files are not, because okapi-rs
     <a href="#compatibility">keeps the formatting of the original</a>.
-    These are five formats on one machine, which says nothing about other filters.
+    These are seven formats on one machine, which says nothing about other filters.
     You can <a href="{{repo}}/tree/main/oracle/bench">repeat the measurements</a>.</p>
 
     <details>
@@ -109,7 +109,7 @@
     <div class="columns">
       <div><h3>A good fit</h3>
       <p>You run Okapi filters on many files and wait for them, or you build a translation tool and want
-      a small library without a JVM. It reads your Okapi filter configurations. A few options for Office files are missing, and you get an error if one of them is on.</p></div>
+      a small library without a JVM. It reads your Okapi filter configurations. Some options for Office and XLIFF files are missing, and you get an error if one of them is on.</p></div>
       <div><h3>Better with the original</h3>
       <p>You need more formats, pipelines or tools with a window.
       The <a href="https://okapiframework.org/">Okapi Framework</a> has had years of work on all of them.
@@ -136,7 +136,7 @@ cargo install --path crates/okapi-cli</code></pre></li>
       <p>This writes <code>page.out.html</code>.</p>
       <pre tabindex="0" class="command"><code>okapi-rs merge page.html page.html.xlf</code></pre></li>
     </ol>
-    <p>The same commands work for JSON, DOCX, XLSX and PPTX files.</p>
+    <p>The same commands work for JSON, XML, DITA, XLIFF, DOCX, XLSX and PPTX files.</p>
     <p>Have an Okapi filter configuration? Pass it with <code>-c</code> and the name of the <code>.fprm</code> file.
     Run <code>okapi-rs</code> alone to see all options.</p>
   </div>
@@ -168,7 +168,8 @@ cargo install --path crates/okapi-cli</code></pre></li>
     It covers Okapi’s own test files and random ones, valid and broken.</p>
     <h3>XLIFF from the files in Okapi’s repository</h3>
     <div class="scroll" tabindex="0" role="region" aria-label="Files with the same XLIFF"><table class="same">{{same_xliff}}</table></div>
-    <p>A file counts as the same only if it is in every configuration tested. For Office files, these are the ones that Tikal can read.</p>
+    <p>XML and DITA files were compared with four configurations, and XLIFF files with the default options. The others count only if they give the same XLIFF in every configuration tested. XLIFF and Office files that Tikal cannot read are left out, and so are XLIFF files that okapi-rs cannot read.</p>
+    <p>To compare XML files yourself, give Tikal the option <code>-fc okf_xmlstream</code>. Otherwise it chooses its other filter for <code>.xml</code>.</p>
 
     <h3>Merged HTML</h3>
     <p>Okapi builds the page again, and okapi-rs copies it. That shows in the result:</p>
@@ -181,7 +182,10 @@ cargo install --path crates/okapi-cli</code></pre></li>
         <tr><th scope="row">Badly nested tags</th><td>Can move or drop them</td><td>Keeps them</td></tr>
       </tbody>
     </table></div>
-    <p>One thing does move. Something inside a text that is not part of it, such as a CDATA section, ends up after the text once that is translated.</p>
+    <p>One thing does move. Something inside a text that is not part of it, such as a CDATA section, ends up after the text, or before the next inline code, once that text is translated.</p>
+
+    <h3>Merged XLIFF files</h3>
+    <p>okapi-rs changes only the targets that have a new translation. Okapi writes the whole file again.</p>
 
     <h3>Merged Office files</h3>
     <p>okapi-rs writes only what the translation changes and copies everything else. Two things may surprise you.
@@ -192,7 +196,9 @@ cargo install --path crates/okapi-cli</code></pre></li>
     <p>Nearly all of them are places where Okapi loses data or fails. In JSON, for example, control characters become inline codes, so the XLIFF stays valid.
     The full lists are in the documentation of the filters for
     <a href="{{repo}}/blob/main/crates/okapi-json/src/lib.rs">JSON</a>,
-    <a href="{{repo}}/blob/main/crates/okapi-html/src/lib.rs">HTML</a> and
+    <a href="{{repo}}/blob/main/crates/okapi-html/src/lib.rs">HTML</a>,
+    <a href="{{repo}}/blob/main/crates/okapi-html/src/xml.rs">XML</a>,
+    <a href="{{repo}}/blob/main/crates/okapi-xliff/src/filter/mod.rs">XLIFF</a> and
     <a href="{{repo}}/blob/main/crates/okapi-openxml/src/lib.rs">Office files</a>.</p>
   </div>
 </section>
@@ -200,7 +206,7 @@ cargo install --path crates/okapi-cli</code></pre></li>
 <section id="library">
   <h2>Use it as a library</h2>
   <div>
-    <p class="lead">Each filter is a crate of its own, without a JVM and without <code>unsafe</code> code.
+    <p class="lead">The filters are small crates, without a JVM and without <code>unsafe</code> code.
     Implement the <code>Filter</code> trait to add a format.</p>
     <pre tabindex="0" class="command"><code>cargo add --git {{repo}} okapi-core okapi-html</code></pre>
     <pre tabindex="0"><code>use okapi_core::{Event, Filter};

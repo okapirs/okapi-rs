@@ -14,7 +14,7 @@ python3 -m http.server -d site/dist         # http://localhost:8000
 | `demo/` | The example document and what okapi-rs made of it |
 | `static/` | Copied as it is: style, scripts, fonts and images |
 
-After a change in `data.json`, look for the names of the formats and "five formats" in
+After a change in `data.json`, look for the names of the formats and "seven formats" in
 `index.html` too. A format whose `extract` or `merge` is not `yes` shows that text instead.
 
 To make the example again after a change in the filters, translate the `<target>` elements in

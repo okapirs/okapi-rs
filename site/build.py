@@ -83,7 +83,8 @@ def seconds(value):
 def duration(series):
     """How long all jobs together take."""
     minutes, rest = divmod(round(sum(seconds(row[series]) for row in data["batch"])), 60)
-    return f"{minutes} min {rest} s" if minutes else f"{rest} s"
+    parts = [f"{minutes} min" if minutes else "", f"{rest} s" if rest else ""]
+    return " ".join(filter(None, parts))
 
 
 def bars():
@@ -108,14 +109,17 @@ def table(head, rows):
     return f"<thead><tr>{heading}</tr></thead>\n<tbody>\n{body}</tbody>"
 
 
+def with_note(name, note):
+    return f'{name} <span class="note">{note}</span>' if note else name
+
+
 def formats():
     def state(value):
         return f'<span class="state {"works" if value == "yes" else "later"}">{value.capitalize()}</span>'
 
-    rows = []
-    for row in data["formats"]:
-        note = f' <span class="note">{row["note"]}</span>' if row["note"] else ""
-        rows.append([row["name"] + note, state(row["extract"]), state(row["merge"])])
+    rows = [
+        [with_note(row["name"], row["note"]), state(row["extract"]), state(row["merge"])] for row in data["formats"]
+    ]
     return table(["Format", "Extract", "Merge"], rows)
 
 
@@ -147,8 +151,8 @@ values = {
     ),
     "formats": formats(),
     "same_xliff": table(
-        ["Files", "Same XLIFF", "The others"],
-        [[row["files"], row["same"], row["others"]] for row in data["same_xliff"]],
+        ["Files", "Same XLIFF"],
+        [[with_note(row["files"], row["note"]), row["same"]] for row in data["same_xliff"]],
     ),
 }
 

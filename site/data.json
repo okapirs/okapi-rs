@@ -5,12 +5,16 @@
   "java": "Java 25",
   "cpu": "Intel Core i7-4790",
 
-  "total": { "part": "a seventh", "saved": "almost five minutes" },
+  "total": { "part": "less than a sixth", "saved": "about five and a half minutes" },
   "batch": [
     { "job": "JSON extract", "okapi": "7.7 s", "okapi_rs": "0.26 s", "saved": "7.5 s", "factor": "30×" },
     { "job": "JSON merge", "okapi": "17.4 s", "okapi_rs": "2.5 s", "saved": "15.0 s", "factor": "7×" },
     { "job": "HTML extract", "okapi": "19.6 s", "okapi_rs": "1.3 s", "saved": "18.3 s", "factor": "15×" },
     { "job": "HTML merge", "okapi": "31.4 s", "okapi_rs": "3.6 s", "saved": "27.8 s", "factor": "9×" },
+    { "job": "DITA extract", "okapi": "11.6 s", "okapi_rs": "0.94 s", "saved": "10.7 s", "factor": "12×" },
+    { "job": "DITA merge", "okapi": "22.0 s", "okapi_rs": "3.5 s", "saved": "18.4 s", "factor": "6×" },
+    { "job": "XLIFF extract", "okapi": "5.4 s", "okapi_rs": "0.55 s", "saved": "4.9 s", "factor": "10×" },
+    { "job": "XLIFF merge", "okapi": "11.6 s", "okapi_rs": "3.7 s", "saved": "7.9 s", "factor": "3×" },
     { "job": "DOCX extract", "okapi": "38.8 s", "okapi_rs": "3.4 s", "saved": "35.3 s", "factor": "11×" },
     { "job": "DOCX merge", "okapi": "70.5 s", "okapi_rs": "14.3 s", "saved": "56.2 s", "factor": "5×" },
     { "job": "XLSX extract", "okapi": "28.9 s", "okapi_rs": "3.2 s", "saved": "25.7 s", "factor": "9×" },
@@ -32,9 +36,13 @@
 
   "formats": [
     { "name": "JSON", "extract": "yes", "merge": "yes",
-      "note": "All options of Okapi’s JSON filter, and HTML inside the values" },
+      "note": "All options of Okapi’s JSON filter, and HTML or XML inside the values" },
     { "name": "HTML, XHTML", "extract": "yes", "merge": "yes",
       "note": "Okapi’s YAML configurations, but no other format inside the page" },
+    { "name": "XML, DITA", "extract": "yes", "merge": "yes",
+      "note": "Okapi’s XML stream filter with its YAML configurations, but not the other XML filter, which follows ITS rules" },
+    { "name": "XLIFF 1.2", "extract": "yes", "merge": "yes",
+      "note": "As the document itself, with its translations, segments, notes and matches, also from Trados Studio" },
     { "name": "DOCX", "extract": "yes", "merge": "yes",
       "note": "Text, headers, footnotes, comments, text boxes, charts and diagrams" },
     { "name": "XLSX", "extract": "yes", "merge": "yes",
@@ -45,12 +53,16 @@
 
   "same_xliff": [
     { "files": "HTML", "same": "129 of 136",
-      "others": "They name an encoding that is not UTF-8. okapi-rs follows it and Tikal does not. Told the encoding, Tikal gives the same XLIFF too." },
+      "note": "The other seven name an encoding that is not UTF-8. okapi-rs follows it and Tikal does not. Told the encoding, Tikal gives the same XLIFF too." },
+    { "files": "XML, DITA", "same": "1,700 of 1,700",
+      "note": "" },
+    { "files": "XLIFF", "same": "2,286 of 2,293",
+      "note": "Four of the others have metadata (ITS) that okapi-rs leaves out. Two are not in the encoding that Tikal was told. In one, Okapi shows empty segments where a unit has no translation yet." },
     { "files": "DOCX", "same": "590 of 592",
-      "others": "They contain characters that Okapi reserves for itself." },
+      "note": "The other two contain characters that Okapi reserves for itself." },
     { "files": "XLSX", "same": "258 of 267",
-      "others": "Two contain such characters. In seven, okapi-rs finds something that Okapi leaves out with some options, such as the names of worksheets in templates." },
+      "note": "Two of the others contain such characters. In seven, okapi-rs finds something that Okapi leaves out with some options, such as the names of worksheets in templates." },
     { "files": "PPTX", "same": "253 of 255",
-      "others": "They contain such characters." }
+      "note": "The other two contain such characters." }
   ]
 }
