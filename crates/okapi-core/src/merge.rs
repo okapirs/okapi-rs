@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use crate::language::{is_right_to_left, same_language};
 use crate::{
-    Code, CodeKind, CodeOrder, Event, Filter, FilterError, Place, Property, PropertyKind,
+    Checker, Code, CodeKind, CodeOrder, Event, Filter, FilterError, Place, Property, PropertyKind,
     Replacement, ReplacementPart, ResourceId, Site, Subdocument, TextFragment, TextUnit,
 };
 
@@ -182,21 +182,16 @@ pub fn merge(
     }
     let Layer {
         original,
-        edits,
+        mut edits,
         changed,
         ..
     } = layers.inner;
-    let (merged, mut left_out) = edits.apply_to(&original, |text| filter.is_well_formed(text))?;
-    left_out.sort_unstable_by_key(|span| span.start);
+    let (merged, left_out) = edits.apply_checked(&original, filter.checker(&original))?;
     let known = report.issues.iter();
     let known = known.filter(|issue| issue.kind == IssueKind::NotWritten);
     let mut known: HashSet<_> = known.map(|issue| issue.unit.clone()).collect();
     for (span, unit) in changed {
-        let next = left_out.partition_point(|edit| edit.end < span.end);
-        let is_left_out = left_out
-            .get(next)
-            .is_some_and(|edit| edit.start <= span.start);
-        if is_left_out && known.insert(unit.clone()) {
+        if edit_with(&left_out, &span).is_some() && known.insert(unit.clone()) {
             let kind = IssueKind::NotWritten;
             report.issues.push(MergeIssue { unit, kind });
         }
@@ -265,36 +260,59 @@ impl<'a> Layers<'_, 'a> {
             changed,
             ..
         } = &mut self.inner;
-        let units = inner.changed.iter();
-        changed.extend(units.map(|(_, id)| (inner.site.span.clone(), id.clone())));
-        edits.repeated = inner.edits.repeated;
+        let Layer {
+            filter: inner_filter,
+            site,
+            original: content,
+            edits: mut inner_edits,
+            changed: units,
+        } = inner;
+        edits.repeated = inner_edits.repeated;
         if edits.repeated > edits.max_repeated {
             return;
         }
-        let changes = inner.edits.into_replacements();
+        let broken = match inner_filter.checker(&content) {
+            Some(checker) => inner_edits.leave_out(&content, checker).1,
+            None => Vec::new(),
+        };
+        let changes = inner_edits.into_replacements();
+        let mut places: Vec<_> = changes.iter().map(|change| change.span.clone()).collect();
+        let mut left_out = Vec::new();
+        let mut replacements = Vec::new();
         if let (Some(embedding), false) = (filter.embedding(), changes.is_empty()) {
-            let (changes, left_out) =
-                embedding.replace(original, &inner.site, &inner.original, &changes);
-            let is_left_out = |unit: &Range<usize>| {
-                let edit = left_out.get(left_out.partition_point(|edit| edit.end < unit.end));
-                edit.is_some_and(|edit| edit.start <= unit.start)
-            };
-            for (span, unit) in inner.changed {
-                if is_left_out(&span) {
-                    let kind = IssueKind::NotWritten;
-                    issues.push(MergeIssue { unit, kind });
-                }
+            (replacements, left_out) = embedding.replace(original, &site, &content, &changes);
+            left_out.sort_unstable_by_key(|span| (span.start, span.end));
+            places.retain(|place| {
+                let place = (place.start, place.end);
+                let found = left_out.binary_search_by_key(&place, |span| (span.start, span.end));
+                found.is_err()
+            });
+        }
+        let is_whole = replacements.len() != places.len();
+        for (span, unit) in units {
+            if edit_with(&broken, &span)
+                .or(edit_with(&left_out, &span))
+                .is_some()
+            {
+                let kind = IssueKind::NotWritten;
+                issues.push(MergeIssue { unit, kind });
+            } else if let Some(index) = edit_with(&places, &span) {
+                let place = match is_whole {
+                    true => site.span.clone(),
+                    false => replacements[index].span.clone(),
+                };
+                changed.push((place, unit));
             }
-            for Replacement { span, content } in changes {
-                edits.replace(original, span, true, |output| {
-                    for part in content {
-                        match part {
-                            ReplacementPart::Text(text) => output.push_str(&text),
-                            ReplacementPart::Copy(span) => output.push_span(span),
-                        }
+        }
+        for Replacement { span, content } in replacements {
+            edits.replace(original, span, true, |output| {
+                for part in content {
+                    match part {
+                        ReplacementPart::Text(text) => output.push_str(&text),
+                        ReplacementPart::Copy(span) => output.push_span(span),
                     }
-                });
-            }
+                }
+            });
         }
     }
 }
@@ -804,50 +822,51 @@ impl Edits {
     }
 
     /// The whole document with the changes.
-    pub fn apply(self, original: &str) -> Result<String, FilterError> {
-        let (merged, _) = self.apply_to(original, |_| true)?;
+    pub fn apply(mut self, original: &str) -> Result<String, FilterError> {
+        let (merged, _) = self.apply_checked(original, None)?;
         Ok(merged)
     }
 
-    /// Like [`Self::apply`], but leaves out those that `is_well_formed` does not allow, unless
-    /// the original is not better. Returns where they are.
-    fn apply_to(
-        mut self,
+    /// Like [`Self::apply`], but leaves out changes that `checker` does not allow. Returns where
+    /// they are.
+    fn apply_checked(
+        &mut self,
         original: &str,
-        is_well_formed: impl Fn(&str) -> bool,
+        checker: Option<Checker<'_>>,
     ) -> Result<(String, Vec<Range<usize>>), FilterError> {
         if self.repeated.max(self.planned) > self.max_repeated {
             return Err(FilterError::TooLarge);
         }
+        Ok(self.leave_out(original, checker.unwrap_or_else(|| Box::new(|_| true))))
+    }
+
+    /// Forgets the changes that `checker` does not allow. Returns the document with all others,
+    /// and where those are, in order.
+    fn leave_out(&mut self, original: &str, checker: Checker<'_>) -> (String, Vec<Range<usize>>) {
         let mut left_out = Vec::new();
         if self.list.is_empty() {
-            return Ok((original.to_owned(), left_out));
+            return (original.to_owned(), left_out);
         }
-        let mut edits: Vec<_> = self
-            .list
-            .into_iter()
-            .map(|((start, end), content)| Edit {
-                span: start..end,
-                content,
-            })
-            .collect();
+        let list = std::mem::take(&mut self.list).into_iter();
+        let edits = list.map(|((start, end), content)| Edit {
+            span: start..end,
+            content,
+        });
+        let mut edits: Vec<_> = edits.collect();
         let written = &mut self.written;
         let mut merged = written.edited(original, &edits);
-        if is_well_formed(&merged) || !is_well_formed(original) {
-            return Ok((merged, left_out));
-        }
         // How much to read again in the search for the edits at fault, before all the others are
         // left out as well.
         let mut budget = MAX_CHECKED.max(original.len().saturating_mul(50));
         let mut fine = 0;
-        loop {
+        while fine < edits.len() && !checker(&merged) {
             // The first edits are fine together, and all of them are not.
             let mut broken = edits.len();
             while fine + 1 < broken && budget > 0 {
                 let middle = fine.midpoint(broken);
                 merged = written.edited(original, &edits[..middle]);
                 budget = budget.saturating_sub(merged.len());
-                match is_well_formed(&merged) {
+                match checker(&merged) {
                     true => fine = middle,
                     false => broken = middle,
                 }
@@ -859,11 +878,28 @@ impl Edits {
             }
             merged = written.edited(original, &edits);
             budget = budget.saturating_sub(merged.len());
-            if fine == edits.len() || is_well_formed(&merged) {
-                return Ok((merged, left_out));
-            }
         }
+        let edits = edits.into_iter();
+        self.list = edits
+            .map(|Edit { span, content }| ((span.start, span.end), content))
+            .collect();
+        left_out.sort_unstable_by_key(|span| (span.start, span.end));
+        (merged, left_out)
     }
+}
+
+/// Which one of some changes, in order and without overlaps, has the one of a unit in it. An
+/// empty unit next to a change is not in it, see [`Edits::take_inside`].
+fn edit_with(edits: &[Range<usize>], unit: &Range<usize>) -> Option<usize> {
+    let first = edits.partition_point(|edit| edit.end < unit.end);
+    let near = edits[first..].iter();
+    let near = near.take_while(|edit| edit.start <= unit.start);
+    let mut near = near.zip(first..);
+    let (_, index) = near.find(|&(edit, _)| {
+        let is_inside = edit.start < unit.start && unit.start < edit.end;
+        edit == unit || !unit.is_empty() || is_inside
+    })?;
+    Some(index)
 }
 
 fn same_content(a: &TextFragment<'_>, b: &TextFragment<'_>) -> bool {

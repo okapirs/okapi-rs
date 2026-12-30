@@ -1,5 +1,6 @@
 //! Checks XML documents and parts of them, as a merge must not break any.
 
+use std::cell::OnceCell;
 use std::collections::HashSet;
 
 use memchr::{memchr, memchr_iter, memmem};
@@ -22,35 +23,54 @@ pub fn unmatched(xml: &str) -> Option<Unmatched<'_>> {
         .map(|(unmatched, _)| unmatched)
 }
 
-/// Whether a whole document is well-formed. It does not matter which entities it defines, and
-/// what is in its document type is only read as far as needed to find its end.
-pub fn is_well_formed(xml: &str) -> bool {
-    let is_document = || {
-        let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
-        let mut rest = match xml.strip_prefix("<?xml") {
-            Some(declaration) if declaration.starts_with([' ', '\t', '\r', '\n']) => {
-                after(declaration, "?>")?
-            }
-            _ => xml,
-        };
-        // Whatever is before the document type can also be before the root element.
-        let start = rest;
-        loop {
-            rest = trim_start(rest);
-            rest = match after_miscellaneous(rest) {
-                Some(rest) => rest?,
-                None => break,
-            };
+/// Whether a merge can make `merged` of a document. It has to be well-formed if the document is,
+/// with the same document type. That is only read as far as needed to find its end.
+pub fn checker<'d>(original: &'d str) -> impl Fn(&str) -> bool + 'd {
+    let is_well_formed = OnceCell::new();
+    let own_start = OnceCell::new();
+    move |merged| {
+        let is_fine = start(merged).is_some_and(|start| {
+            start == *own_start.get_or_init(|| self::start(original).unwrap_or_default())
+                && is_whole(merged, start)
+        });
+        let is_original_fine = || start(original).is_some_and(|start| is_whole(original, start));
+        is_fine || !*is_well_formed.get_or_init(is_original_fine)
+    }
+}
+
+/// The start of a document up to the end of its document type, or of its declaration if it has
+/// none.
+fn start(xml: &str) -> Option<&str> {
+    let text = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+    let mut rest = match text.strip_prefix("<?xml") {
+        Some(declaration) if declaration.starts_with([' ', '\t', '\r', '\n']) => {
+            after(declaration, "?>")?
         }
-        let content = match rest.strip_prefix("<!DOCTYPE") {
-            Some(document_type) => after_document_type(document_type)?,
-            None => start,
-        };
-        let (unmatched, outside) = read(content)?;
-        let is_one = outside.elements == 1 && !outside.has_text;
-        (is_one && unmatched == Unmatched::default()).then_some(())
+        _ => text,
     };
-    has_xml_characters(xml) && is_document().is_some()
+    let mut end = xml.len() - rest.len();
+    // Whatever is before the document type can also be before the root element.
+    loop {
+        rest = trim_start(rest);
+        rest = match after_miscellaneous(rest) {
+            Some(rest) => rest?,
+            None => break,
+        };
+    }
+    if let Some(document_type) = rest.strip_prefix("<!DOCTYPE") {
+        end = xml.len() - after_document_type(document_type)?.len();
+    }
+    Some(&xml[..end])
+}
+
+/// Whether a document is well-formed after its start.
+fn is_whole(xml: &str, start: &str) -> bool {
+    let content = &xml[start.len()..];
+    has_xml_characters(content)
+        && read(content).is_some_and(|(unmatched, outside)| {
+            let is_one = outside.elements == 1 && !outside.has_text;
+            is_one && unmatched == Unmatched::default()
+        })
 }
 
 /// What a part of a document has outside of all elements that begin in it.
@@ -213,6 +233,10 @@ fn has_references(text: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn is_well_formed(xml: &str) -> bool {
+        start(xml).is_some_and(|start| is_whole(xml, start))
+    }
+
     #[test]
     fn reads_whole_documents() {
         for good in [
@@ -241,6 +265,12 @@ mod tests {
         ] {
             assert!(!is_well_formed(bad), "{bad}");
         }
+        // Text can be anywhere in a document type for this parser, but a merge writes none.
+        let checker = checker("<!DOCTYPE a [<!-- [b] -->\n]><a/>");
+        assert!(checker("<!DOCTYPE a [<!-- [b] -->\n]><a>b</a>"));
+        assert!(!checker("<!DOCTYPE a [<!-- [b] -->\n] ><a/>"));
+        assert!(!checker("<!DOCTYPE a [<!-- [b] -->\nb ]><a/>"));
+        assert!(super::checker("<a>")("<b"));
     }
 
     #[test]

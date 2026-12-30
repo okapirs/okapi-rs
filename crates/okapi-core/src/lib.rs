@@ -18,7 +18,7 @@ mod resource;
 
 pub use code_finder::{CodeFinder, FOUND_CODE_TYPE};
 pub use filter::{
-    Embedding, Escaper, Event, Filter, FilterError, Replacement, ReplacementPart,
+    Checker, Embedding, Escaper, Event, Filter, FilterError, Replacement, ReplacementPart,
     extract_subdocument,
 };
 pub use input::{Encoding, InputError, decode, decode_as, encode};

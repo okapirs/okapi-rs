@@ -40,6 +40,9 @@ impl Event<'_> {
     }
 }
 
+/// Whether a merge can write a document, see [`Filter::checker`].
+pub type Checker<'d> = Box<dyn Fn(&str) -> bool + 'd>;
+
 /// Writes the character at an offset in another way, see [`Filter::escaper`].
 pub type Escaper<'d> = Box<dyn FnMut(usize, char) -> String + 'd>;
 
@@ -98,10 +101,10 @@ pub trait Filter {
         None
     }
 
-    /// Whether a document is what its format asks for, as far as a merge could change that. If
-    /// the original is, a merge leaves out translations until the result is as well.
-    fn is_well_formed(&self, _document: &str) -> bool {
-        true
+    /// Returns a function that says whether a merge can make a document of `original`, if some
+    /// changes could break it. Translations that would are left out.
+    fn checker<'d>(&self, _original: &'d str) -> Option<Checker<'d>> {
+        None
     }
 
     /// Returns a function that writes a character of `document` which the document's
@@ -118,6 +121,9 @@ pub trait Embedding {
     /// [`Subdocument::content`] is `content`. The edits are for `content`, and the result
     /// is for `input`. Both are in order, without overlaps, and begin and end between
     /// characters. The second result is where `content` has edits that `input` cannot have.
+    ///
+    /// There is one replacement for each of the other edits, in the same order, or a single
+    /// one for the whole site.
     fn replace(
         &self,
         input: &str,

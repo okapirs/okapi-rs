@@ -2,6 +2,7 @@
 //! go back into the XML.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 
@@ -12,7 +13,8 @@ use crate::encode::{
     References, SECTION_END, SECTION_START, is_xml_character, line_break, reference,
     split_section_ends,
 };
-use crate::parser::{Parser, TagKind, Token, is_xml_name};
+use crate::parser::{Parser, TagKind, Token, is_whitespace, is_xml_name};
+use crate::reference::{self, Reference};
 use crate::text::UNIT_MARKER;
 use crate::{balance, entities, tag};
 
@@ -228,6 +230,7 @@ pub fn replace(
             Place::Unquoted => Some(b'"'),
             Place::Content | Place::Verbatim => None,
         },
+        own_tags: OnceCell::new(),
     };
     let mut changes = Vec::with_capacity(edits.len());
     let mut left_out = Vec::new();
@@ -395,6 +398,8 @@ struct Writer<'a> {
     line_break: &'static str,
     /// The quote around the document.
     quote: Option<u8>,
+    /// Where the document has tags that any subfilter knows, so that it writes them as they are.
+    own_tags: OnceCell<Vec<Range<usize>>>,
 }
 
 /// New text of the document.
@@ -404,9 +409,6 @@ struct NewText {
     tag: Option<TagKind>,
     /// The quote around it in that tag.
     quote: Option<u8>,
-    /// Whether it is the value of an attribute in the document, where the subfilter writes tags
-    /// with references.
-    is_value: bool,
 }
 
 enum Part {
@@ -509,20 +511,7 @@ impl Writer<'_> {
                             ReplacementPart::Copy(span) => self.is_in_section(span.start),
                             ReplacementPart::Text(_) => false,
                         });
-                        let first = parts.len();
                         sections.push(text, is_section, &mut parts);
-                        let end = next.map_or(edit.span.end, |next| match next {
-                            ReplacementPart::Copy(span) => span.start,
-                            ReplacementPart::Text(_) => at,
-                        });
-                        let quote = self.quote_before(at);
-                        if quote.is_some() && self.content.as_bytes().get(end) == quote.as_ref() {
-                            for part in &mut parts[first..] {
-                                if let Part::Text(text) = part {
-                                    text.is_value = true;
-                                }
-                            }
-                        }
                     }
                 }
                 ReplacementPart::Copy(span) => {
@@ -549,13 +538,8 @@ impl Writer<'_> {
             }
         }
         let mut known = Known::new(self, edit.span.clone(), copied);
-        if !known.is_balanced(&parts) {
-            known.tags_are_text = true;
-            // Nobody would know the mark of an attribute without its tag.
-            let mut names = known.names.keys();
-            if names.any(|name| name.starts_with('<') && name.contains(UNIT_MARKER)) {
-                return None;
-            }
+        if !known.is_balanced(self.input, &parts) {
+            return None;
         }
         let mut content = Vec::new();
         for part in parts {
@@ -563,6 +547,9 @@ impl Writer<'_> {
                 Part::Text(text) => self.write(&text, &mut known, &mut content),
                 Part::Copy(span) => content.push(ReplacementPart::Copy(span)),
             }
+        }
+        if known.lacks_tag {
+            return None;
         }
         let tags = content.iter().filter_map(|part| match part {
             ReplacementPart::Copy(span) => Some(self.tags_in(span)),
@@ -576,6 +563,19 @@ impl Writer<'_> {
             span: start..end,
             content,
         })
+    }
+
+    /// Whether the document has a tag at `span` that is neither text nor in another tag.
+    fn is_own_tag(&self, span: &Range<usize>) -> bool {
+        let tags = self.own_tags.get_or_init(|| {
+            let tags = Parser::new(self.content).filter_map(|token| match token {
+                Token::Tag(tag) => Some(tag.span()),
+                _ => None,
+            });
+            tags.collect()
+        });
+        let next = tags.partition_point(|tag| tag.start < span.start);
+        tags.get(next) == Some(span)
     }
 
     /// The piece with the character at `at`.
@@ -647,9 +647,7 @@ impl Writer<'_> {
     /// Writes text with the parts of the XML that it names.
     fn write(&self, text: &NewText, known: &mut Known, output: &mut Vec<ReplacementPart>) {
         let found = known.names_in(text);
-        let NewText {
-            text, tag, quote, ..
-        } = text;
+        let NewText { text, tag, quote } = text;
         let quote = quote.or(self.quote);
         let mut copied = 0;
         let mut encoded = String::with_capacity(text.len());
@@ -846,14 +844,13 @@ fn push(text: &str, tag: Option<TagKind>, quote: Option<u8>, parts: &mut Vec<Par
     }
     match parts.last_mut() {
         // A name can be in two parts of the text.
-        Some(Part::Text(last)) if (last.tag, last.quote) == (tag, quote) && !last.is_value => {
+        Some(Part::Text(last)) if (last.tag, last.quote) == (tag, quote) => {
             last.text.push_str(text);
         }
         _ => parts.push(Part::Text(NewText {
             text: text.to_owned(),
             tag,
             quote,
-            is_value: false,
         })),
     }
 }
@@ -864,9 +861,22 @@ fn push(text: &str, tag: Option<TagKind>, quote: Option<u8>, parts: &mut Vec<Par
 struct Known {
     /// The tags among them that lack their partners.
     unmatched: Shape,
-    names: HashMap<String, VecDeque<Option<Range<usize>>>>,
+    /// By their [`key`], and whether the subfilter knows them as tags.
+    names: HashMap<(String, bool), VecDeque<Named>>,
     has_tags: bool,
-    tags_are_text: bool,
+    /// Whether new text has the mark of an attribute without its tag. Nobody would know it.
+    lacks_tag: bool,
+}
+
+/// What a name in a document stands for.
+#[derive(Clone)]
+enum Named {
+    /// A part of the XML.
+    Part(Range<usize>),
+    /// Nothing.
+    Text,
+    /// An attribute of a tag of the XML.
+    Attribute,
 }
 
 impl Known {
@@ -875,7 +885,7 @@ impl Known {
         let mut known = Self {
             names: HashMap::new(),
             has_tags: false,
-            tags_are_text: false,
+            lacks_tag: false,
             unmatched: Shape::default(),
         };
         let copied = Spans::new(copied);
@@ -892,22 +902,7 @@ impl Known {
         }
         let text = &writer.content[span.clone()];
         let in_tag = writer.tag_around(span.start).is_some();
-        let mut names = names(text, known.has_tags);
-        // Tags of the XML can be inside those of the document, and so can text like them.
-        let mut inner = Vec::new();
-        for name in names
-            .iter()
-            .filter(|name| text[name.start..].starts_with('<'))
-        {
-            let start = name.start + 1;
-            let place = |inner: Range<usize>| start + inner.start..start + inner.end;
-            inner.extend(
-                self::names(&text[start..name.end], known.has_tags)
-                    .into_iter()
-                    .map(place),
-            );
-        }
-        names.extend(inner);
+        let mut names = all_names(text, known.has_tags);
         let tags = pieces.chunk_by(|a, b| a.tag.is_some() && a.tag == b.tag);
         names.extend(tags.filter_map(|tag| {
             let (first, last) = (tag.first()?, tag.last()?);
@@ -917,6 +912,8 @@ impl Known {
         }));
         names.sort_unstable_by_key(|name| (name.start, name.end));
         names.dedup();
+        // Where the last tag of the XML ends.
+        let mut end = 0;
         for name in names {
             let place = span.start + name.start..span.start + name.end;
             if copied.overlap(&place) {
@@ -924,28 +921,42 @@ impl Known {
             }
             let first = pieces.partition_point(|piece| piece.inner.end <= place.start);
             let piece = &pieces[first];
-            let is_tag = text[name.clone()].starts_with('<');
-            let outer = match piece.tag {
+            let is_tag = !text[name.clone()].starts_with('[');
+            let named = match piece.tag {
+                Some(_) if name.start < end && (is_tag || piece.kind != PieceKind::Marker) => {
+                    continue;
+                }
                 Some(tag) if tag.kind == TagKind::Cdata && piece.inner.start < place.start => {
                     continue;
                 }
-                // The mark of an attribute only means something inside the tag.
-                Some(_) if !is_tag && !in_tag => continue,
+                Some(_) if !is_tag && !in_tag => match piece.kind {
+                    PieceKind::Marker => Named::Attribute,
+                    _ => Named::Text,
+                },
                 Some(TagId { start: tag, .. }) if is_tag && tag == piece.outer.start => {
                     let after = pieces.partition_point(|piece| piece.inner.start < place.end);
                     let last = &pieces[after - 1];
-                    (last.inner.end == place.end).then(|| tag..last.outer.end)
+                    match last.inner.end == place.end {
+                        true => Named::Part(tag..last.outer.end),
+                        false => Named::Text,
+                    }
                 }
                 _ if piece.kind == PieceKind::Marker && piece.inner == place => {
-                    Some(piece.outer.clone())
+                    Named::Part(piece.outer.clone())
                 }
-                _ => None,
+                _ => Named::Text,
             };
-            if is_tag && outer.is_some() {
-                known.unmatched.add(&text[name.clone()]);
+            if let (true, Named::Part(outer)) = (is_tag, &named) {
+                known.unmatched.add(&writer.input[outer.clone()]);
+                end = name.end;
             }
-            let same = known.names.entry(text[name].to_owned()).or_default();
-            same.push_back(outer);
+            let is_own = is_tag && writer.is_own_tag(&place);
+            let same = known.names.entry((key(&text[name]), is_own)).or_default();
+            // What was text can still be text without the tag.
+            match (&named, same.back()) {
+                (Named::Text, Some(Named::Attribute)) => same.push_front(named),
+                _ => same.push_back(named),
+            }
         }
         known
     }
@@ -957,37 +968,42 @@ impl Known {
         }
         let mut found = Vec::new();
         let mut end = 0;
-        let Unescaped { text, places } = Unescaped::new(&text.text, self.has_tags && text.is_value);
-        for name in names(&text, self.has_tags) {
+        let text = &*text.text;
+        for name in all_names(text, self.has_tags) {
+            // It is a part of the last one.
             if name.start < end {
                 continue;
             }
-            if self.tags_are_text && text[name.clone()].starts_with('<') {
-                continue;
+            // Tags that the subfilter knows are only text if it writes them with references.
+            let is_tag = text[name.start..].starts_with('<');
+            let mut key = (key(&text[name.clone()]), is_tag);
+            if is_tag && !self.names.contains_key(&key) {
+                key.1 = false;
             }
-            if let Some(same) = self.names.get_mut(&text[name.clone()]) {
-                // The last one stays, for a translation that repeats it.
-                let first = match same.len() {
-                    1 => same[0].clone(),
-                    _ => same.pop_front().flatten(),
-                };
-                if let Some(outer) = first {
+            let Some(same) = self.names.get_mut(&key) else {
+                continue;
+            };
+            // The last one stays, for a translation that repeats it.
+            let first = match same.len() {
+                1 => same[0].clone(),
+                _ => same.pop_front().unwrap_or(Named::Text),
+            };
+            match first {
+                Named::Part(outer) => {
                     end = name.end;
-                    let place = |at| match places.partition_point(|&(new, _)| new <= at) {
-                        0 => at,
-                        next => places[next - 1].1 + (at - places[next - 1].0),
-                    };
-                    found.push((place(name.start)..place(name.end), outer));
+                    found.push((name, outer));
                 }
+                Named::Attribute => self.lacks_tag = true,
+                Named::Text => {}
             }
         }
         found
     }
 
     /// Whether each tag that new text has the name of begins or ends an element, or lacks a
-    /// partner in the old text as well. If the translation lost only one of two, the other one
-    /// cannot be a tag either.
-    fn is_balanced(&self, parts: &[Part]) -> bool {
+    /// partner in the old text as well. If the translation lost only one of two, the XML cannot
+    /// have the other one.
+    fn is_balanced(&self, input: &str, parts: &[Part]) -> bool {
         if !self.has_tags {
             return true;
         }
@@ -1001,15 +1017,54 @@ impl Known {
             let Part::Text(text) = part else {
                 continue;
             };
-            for (name, _) in names.names_in(text) {
-                unmatched.add(&Unescaped::new(&text.text[name], text.is_value).text);
+            for (_, outer) in names.names_in(text) {
+                unmatched.add(&input[outer]);
             }
         }
         unmatched == Shape::default() || unmatched == self.unmatched
     }
 }
 
-/// Text with the characters that a subfilter writes as references.
+/// More than the characters of any reference that is worth reading.
+const LONGEST_REFERENCE: usize = 20;
+
+/// What the name of a tag or mark is known by. A subfilter can change its whitespace, and write
+/// characters as references or the other way round.
+fn key(name: &str) -> String {
+    let mut key = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(at) = rest.find(|c: char| c == '&' || is_whitespace(c)) {
+        key.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let Some(mut after) = rest.strip_prefix('&') else {
+            rest = rest.trim_start_matches(is_whitespace);
+            continue;
+        };
+        // The ampersand can be one of a reference to it, again and again.
+        while let Some(more) = after.strip_prefix("amp;") {
+            after = more;
+        }
+        let longest = after.char_indices().nth(LONGEST_REFERENCE);
+        let start = format!("&{}", &after[..longest.map_or(after.len(), |(at, _)| at)]);
+        rest = match reference::read(&start, 0, false) {
+            Some(Reference {
+                end,
+                character: Some(c),
+            }) => {
+                key.push(c);
+                &after[end - 1..]
+            }
+            _ => {
+                key.push('&');
+                after
+            }
+        };
+    }
+    key.push_str(rest);
+    key
+}
+
+/// Text with characters instead of the references that a subfilter writes for them.
 struct Unescaped<'t> {
     text: Cow<'t, str>,
     /// Places after references, here and in the original text.
@@ -1017,35 +1072,41 @@ struct Unescaped<'t> {
 }
 
 impl<'t> Unescaped<'t> {
-    fn new(text: &'t str, is_escaped: bool) -> Self {
+    fn new(text: &'t str) -> Self {
         let mut places = Vec::new();
-        if !is_escaped || !text.contains("&lt;") {
-            let text = text.into();
-            return Self { text, places };
-        }
-        let mut unescaped = String::with_capacity(text.len());
+        let mut unescaped = String::new();
         let mut copied = 0;
         for (at, _) in text.match_indices('&') {
-            let characters = [
-                ("&lt;", '<'),
-                ("&gt;", '>'),
-                ("&quot;", '"'),
-                ("&#39;", '\''),
-                ("&apos;", '\''),
-                ("&amp;", '&'),
-            ];
-            let mut characters = characters.into_iter();
-            let Some((name, c)) = characters.find(|(name, _)| text[at..].starts_with(name)) else {
+            let reference = reference::read(text, at, false).filter(|_| at >= copied);
+            let Some(Reference {
+                end,
+                character: Some(c),
+            }) = reference
+            else {
                 continue;
             };
             unescaped.push_str(&text[copied..at]);
             unescaped.push(c);
-            copied = at + name.len();
+            copied = end;
             places.push((unescaped.len(), copied));
         }
-        unescaped.push_str(&text[copied..]);
-        let text = unescaped.into();
+        let text = match copied {
+            0 => text.into(),
+            _ => {
+                unescaped.push_str(&text[copied..]);
+                unescaped.into()
+            }
+        };
         Self { text, places }
+    }
+
+    /// Where a part of it is in the original text.
+    fn place(&self, span: &Range<usize>) -> Range<usize> {
+        let place = |at| match self.places.partition_point(|&(new, _)| new <= at) {
+            0 => at,
+            next => self.places[next - 1].1 + (at - self.places[next - 1].0),
+        };
+        place(span.start)..place(span.end)
     }
 }
 
@@ -1077,7 +1138,33 @@ fn tag_parser(text: &str) -> Parser<'_> {
     Parser::new(text).for_xml(true).with_marks(true)
 }
 
-/// Where `text` has what could be a name, in order.
+/// Where `text` has what could be a name, in order. Its tags can have others in them, and
+/// they can be written with references.
+fn all_names(text: &str, with_tags: bool) -> Vec<Range<usize>> {
+    let names_in = |span: Range<usize>, found: &mut Vec<Range<usize>>| {
+        let place = |name: Range<usize>| span.start + name.start..span.start + name.end;
+        let text = &text[span.clone()];
+        found.extend(names(text, with_tags).into_iter().map(place));
+        let unescaped = Unescaped::new(text);
+        if with_tags && !unescaped.places.is_empty() {
+            let names = names(&unescaped.text, with_tags).into_iter();
+            found.extend(names.map(|name| place(unescaped.place(&name))));
+        }
+    };
+    let mut found = Vec::new();
+    names_in(0..text.len(), &mut found);
+    for index in 0..found.len() {
+        let name = found[index].clone();
+        if !text[name.clone()].starts_with('[') {
+            names_in(name.start + 1..name.end, &mut found);
+        }
+    }
+    found.sort_unstable_by_key(|name| (name.start, name.end));
+    found.dedup();
+    found
+}
+
+/// Where `text` has what could be a name as it is, in order.
 fn names(text: &str, with_tags: bool) -> Vec<Range<usize>> {
     let markers = text.match_indices("[#$").filter_map(|(start, _)| {
         let name = &text[start + 3..];

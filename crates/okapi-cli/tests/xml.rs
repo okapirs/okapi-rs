@@ -975,12 +975,131 @@ fn documents_do_not_break_around_a_text() {
         assert_eq!(output, input.replace("word", "1").replace("hello", "1"));
         assert_eq!(report.issues.len(), 1);
     }
+    // The document type stays as it is, even if it would still have an end.
+    let quotes = "quoteModeDefined: true\nquoteMode: 0";
+    for (config, input, source, target) in [
+        (
+            "",
+            "<!DOCTYPE r [<!-- [optional] -->\n<!ENTITY e \"x\">\n]>\n<r><p>word</p></r>",
+            "]&gt;",
+            "BROKEN ] >",
+        ),
+        (
+            quotes,
+            "<!DOCTYPE r SYSTEM 'a>b'><r><p>word</p></r>",
+            "b'>",
+            "b' GARBAGE >",
+        ),
+        (
+            quotes,
+            "<!DOCTYPE r [<!ENTITY e 'a]>b'>]><r><p>word</p></r>",
+            "b'>]&gt;",
+            "b' GARBAGE > ] >",
+        ),
+    ] {
+        let (output, issues) = retarget(&configured(config), input, source, target);
+        assert_eq!((&*output, &*issues), (input, &[IssueKind::NotWritten][..]));
+    }
     // A document that is broken before can be so after.
     let filter = configured("");
     let input = "<r><p>word</p><p>two</r>";
     let (output, report) = change(&filter, input, |xliff| with_words(xliff, &[("word", "1")]));
     assert_eq!(output, input.replace("word", "1"));
     assert_eq!(report.issues, []);
+}
+
+/// Only the units whose changes are left out are reported, also if they are in one text.
+#[test]
+fn reports_name_the_units_that_were_left_out() {
+    let texts = "elements: {script: {ruleTypes: [TEXTUNIT]}}\nglobal_pcdata_subfilter: okf_html";
+    let filter = configured(texts);
+    let input = "<r><script><p>hello</p><![CDATA[</script>]]><b>world</b></script></r>";
+    let words = [("&lt;![CDATA[", "BROKEN"), ("hello", "HELLO")];
+    let (output, report) = change(&filter, input, |xliff| with_words(xliff, &words));
+    assert_eq!(output, input.replace("hello", "HELLO"));
+    let issues = report.issues.iter();
+    let issues: Vec<_> = issues
+        .map(|issue| (issue.unit.to_string(), issue.kind.clone()))
+        .collect();
+    assert_eq!(issues, [("tu1_sf1_tu2".to_owned(), IssueKind::NotWritten)]);
+
+    // The first one would put text before the root element.
+    let both = "global_cdata_subfilter: okf_html\nglobal_pcdata_subfilter: okf_html";
+    let rules = "elements: {p: {ruleTypes: [TEXTUNIT]}, b: {ruleTypes: [INLINE]}}";
+    let filter = configured(&format!("{both}\n{rules}"));
+    let input = "<b>&lt;p&gt;one&lt;/p&gt;<p>two <![CDATA[three]]></p></b>";
+    let (output, report) = change(&filter, input, |xliff| {
+        let target = "<target xml:lang=\"pl\"><it";
+        with_words(xliff, &[("one", "1")]).replacen(target, &target.replace("<it", "X <it"), 1)
+    });
+    assert_eq!(output, input.replace("one", "1"));
+    let issues = report.issues.iter();
+    let issues: Vec<_> = issues.map(|issue| &issue.kind).collect();
+    assert!(issues.contains(&&IssueKind::NotWritten), "{issues:?}");
+}
+
+/// The documents inside another are checked as well.
+#[test]
+fn inner_documents_do_not_break() {
+    let inner = |_: &str| -> Result<Subfilter, FilterError> {
+        let config = XmlConfig::from_yaml("{}").unwrap();
+        Ok(Arc::new(XmlStreamFilter::new(config).unwrap()))
+    };
+    let config = XmlConfig::from_yaml("global_cdata_subfilter: x").unwrap();
+    let filter = XmlStreamFilter::with_subfilters(config, inner).unwrap();
+    let input = "<r><![CDATA[<r><script><!-- </script> --><b>hello</b></script></r>]]></r>";
+    let words = [("&lt;!--", "BROKEN"), ("hello", "HELLO")];
+    let (output, report) = change(&filter, input, |xliff| with_words(xliff, &words));
+    assert_eq!(output, input.replace("hello", "HELLO"));
+    let kinds: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
+    assert_eq!(kinds, [&IssueKind::NotWritten]);
+}
+
+/// A subfilter can write the characters and spaces of a tag in another way.
+#[test]
+fn tags_that_a_subfilter_reads_as_text_stay_tags() {
+    let rules = "attributes: {title: {ruleTypes: [ATTRIBUTE_TRANS]}, alt: {ruleTypes: [ATTRIBUTE_TRANS]}}
+elements: {p: {ruleTypes: [TEXTUNIT]}, b: {ruleTypes: [INLINE]}, image: {ruleTypes: [INLINE]}, a·b: {ruleTypes: [INLINE]}, é: {ruleTypes: [INLINE]}, 𐀀: {ruleTypes: [INLINE]}}
+global_pcdata_subfilter: okf_html";
+    let words = ["see", "bold", "word", "tip", "end"].map(|word| (word, word.to_uppercase()));
+    let words: Vec<_> = words
+        .iter()
+        .map(|(word, new)| (*word, new.as_str()))
+        .collect();
+    for input in [
+        "<p>&lt;img alt=\"see <image id='a&amp;b' alt='bold'/>\"&gt; word</p>",
+        "<p>&lt;img alt=\"see <image id='&#233;é&amp;amp;lt; >' alt='bold'/>\"&gt; word</p>",
+        "<p>&lt;img alt=\"see <image  alt='bold'/>\"&gt; word</p>",
+        "<p>&lt;img alt=\"see <b id='a&amp;b'>bold</b>\"&gt; word</p>",
+        "<p>&lt;img alt=\"see <b  title='tip'>bold</b>\"&gt; word</p>",
+        "<p>word <a·b title=\"tip\"/> end</p>",
+        "<p>word <a·b>see</a·b> end</p>",
+        "<p>word <é>see</é> &amp;lt;é&gt; end</p>",
+        "<p>word <𐀀>see</𐀀> end</p>",
+    ] {
+        let expected = words.iter().fold(input.to_owned(), |text, (word, new)| {
+            text.replace(word, new)
+        });
+        let html = configured(rules);
+        // Its rule cuts the text of an attribute into parts.
+        let finder = "useCodeFinder: true
+codeFinderRules: \"#v1\\ncount.i=1\\nrule0=\\\\{[a-z]+\\\\}\"
+elements: {img: {ruleTypes: [INLINE], translatableAttributes: [alt]}}";
+        let find = |_: &str| -> Result<Subfilter, FilterError> {
+            Ok(Arc::new(HtmlFilter::new(
+                Config::from_yaml(finder).unwrap(),
+            )))
+        };
+        let with_codes =
+            XmlStreamFilter::with_subfilters(XmlConfig::from_yaml(rules).unwrap(), find).unwrap();
+        for (filter, code) in [(html, "see"), (with_codes, "see {x}")] {
+            let (output, report) = change(&filter, &input.replace("see", code), |xliff| {
+                with_words(xliff, &words)
+            });
+            assert_eq!(output, expected.replace("SEE", &code.replace("see", "SEE")));
+            assert_eq!(report.issues, []);
+        }
+    }
 }
 
 /// HTML in a text can have an attribute with tags of the XML.

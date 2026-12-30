@@ -3,8 +3,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use okapi_core::{
-    Embedding, Escaper, Event, Filter, FilterError, Output, Place, Replacement, Section, Site,
-    TextFragment, TextUnit,
+    Checker, Embedding, Escaper, Event, Filter, FilterError, Output, Place, Replacement, Section,
+    Site, TextFragment, TextUnit,
 };
 
 use crate::balance;
@@ -53,8 +53,10 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 /// [`NotWritten`](okapi_core::IssueKind::NotWritten).
 ///
 /// Like the original, the filter can find text where a document cannot have another, such as
-/// in a document type with brackets in a comment. So a merge reads its whole result. If only
-/// the original is well-formed, it leaves out the translations at fault, with `NotWritten`.
+/// in a document type with brackets in a comment. So a merge reads its whole result, and that
+/// of a document inside another. If the original is well-formed, but the result is not or has
+/// another document type, it leaves out the translations at fault and those of units inside
+/// their texts, with `NotWritten`.
 ///
 /// If the root element itself is in a text, a translation cannot have anything outside it. So
 /// its tags, and what is before or after them, stay where they are. Characters that XML does
@@ -199,8 +201,8 @@ impl Filter for XmlStreamFilter {
         Some(encode::is_xml_character)
     }
 
-    fn is_well_formed(&self, document: &str) -> bool {
-        balance::is_well_formed(document)
+    fn checker<'d>(&self, original: &'d str) -> Option<Checker<'d>> {
+        Some(Box::new(balance::checker(original)))
     }
 
     fn escaper<'d>(&self, document: &'d str) -> Escaper<'d> {
