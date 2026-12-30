@@ -1107,8 +1107,11 @@ impl Known {
             let Part::Text(text) = part else {
                 continue;
             };
-            for (_, outer) in names.names_in(text) {
-                unmatched.add(&input[outer]);
+            for (name, outer) in names.names_in(text) {
+                // A mark can stand for whole elements.
+                if !text.text[name].starts_with('[') {
+                    unmatched.add(&input[outer]);
+                }
             }
         }
         unmatched == Shape::default() || unmatched == self.unmatched

@@ -90,70 +90,75 @@ fn read(text: &str, at: usize) -> Option<(usize, char)> {
 /// same.
 pub struct Names {
     names: Vec<Vec<char>>,
-    /// By hash and length.
-    numbers: HashMap<(u64, usize), usize>,
-    /// Their lengths, the longest first.
-    lengths: Vec<usize>,
+    /// What a name can begin with, by hash and length, and the longest name that this begins with.
+    beginnings: HashMap<(u64, usize), Option<usize>>,
     base: u64,
 }
 
 impl Names {
     pub fn new<'t>(names: impl Iterator<Item = &'t str>) -> Self {
-        let mut new = Self {
-            names: Vec::new(),
-            numbers: HashMap::new(),
-            lengths: Vec::new(),
-            // Nobody can prepare names that have the same hash.
-            base: RandomState::new().hash_one(0) % PRIME,
-        };
+        // Nobody can prepare names that have the same hash.
+        let base = RandomState::new().hash_one(0) % PRIME;
+        let mut different = Vec::new();
+        let mut numbers = HashMap::new();
         for name in names {
             let name = Plain::new(name).characters;
-            let hash = name.iter().fold(0, |hash, &c| new.hash(hash, c));
-            let length = name.len();
-            new.numbers.entry((hash, length)).or_insert_with(|| {
-                new.names.push(name);
-                new.lengths.push(length);
-                new.names.len() - 1
+            let hash = name.iter().fold(0, |hash, &c| extend(hash, c, base));
+            numbers.entry((hash, name.len())).or_insert_with(|| {
+                different.push(name);
+                different.len() - 1
             });
         }
-        new.lengths.sort_unstable_by(|a, b| b.cmp(a));
-        new.lengths.dedup();
-        new
-    }
-
-    fn hash(&self, before: u64, c: char) -> u64 {
-        (multiply(before, self.base) + u64::from(c) + 1) % PRIME
+        let mut beginnings = HashMap::new();
+        for name in &different {
+            let (mut hash, mut whole) = (0, None);
+            for (index, &c) in name.iter().enumerate() {
+                hash = extend(hash, c, base);
+                whole = numbers.get(&(hash, index + 1)).copied().or(whole);
+                beginnings.insert((hash, index + 1), whole);
+            }
+        }
+        Self {
+            names: different,
+            beginnings,
+            base,
+        }
     }
 
     /// Where `text` has them and the number of each, in order. They can be in each other, but
     /// only the longest one is found at each place.
     pub fn find_in(&self, text: &str) -> Vec<(Range<usize>, usize)> {
-        let Some(&longest) = self.lengths.first() else {
-            return Vec::new();
-        };
+        let longest = self.names.iter().map(Vec::len).max().unwrap_or_default();
         let Plain { characters, places } = Plain::new(text);
         // Those of all starts of the text, and what the first character of each part counts in
         // the hash of one that is this much longer.
         let mut hashes = vec![0];
         let mut powers = vec![1];
         for &c in &characters {
-            hashes.push(self.hash(hashes[hashes.len() - 1], c));
+            hashes.push(extend(hashes[hashes.len() - 1], c, self.base));
         }
         for _ in 0..longest.min(characters.len()) {
             powers.push(multiply(powers[powers.len() - 1], self.base));
         }
         let number_at = |start: usize| {
-            let lengths = self.lengths.iter().copied();
-            lengths
-                // Each has one of these at its end, which is faster to see than its hash.
-                .filter(|length| matches!(characters.get(start + length - 1), Some('>' | ']')))
-                .find_map(|length| {
-                    let before = multiply(hashes[start], powers[length]);
-                    let hash = (hashes[start + length] + PRIME - before) % PRIME;
-                    let number = *self.numbers.get(&(hash, length))?;
-                    let is_same = self.names[number] == characters[start..start + length];
-                    is_same.then_some((places[start].start..places[start + length - 1].end, number))
-                })
+            let hash_of = |length: usize| {
+                let before = multiply(hashes[start], powers[length]);
+                (hashes[start + length] + PRIME - before) % PRIME
+            };
+            // The longest part of the text that a name begins with.
+            let (mut known, mut unknown) = (0, longest.min(characters.len() - start) + 1);
+            while unknown - known > 1 {
+                let middle = known.midpoint(unknown);
+                match self.beginnings.contains_key(&(hash_of(middle), middle)) {
+                    true => known = middle,
+                    false => unknown = middle,
+                }
+            }
+            let number = (*self.beginnings.get(&(hash_of(known), known))?)?;
+            let name = &self.names[number];
+            let end = start + name.len();
+            let is_same = characters[start..end] == **name;
+            is_same.then_some((places[start].start..places[end - 1].end, number))
         };
         let starts = characters
             .iter()
@@ -164,6 +169,11 @@ impl Names {
 }
 
 const PRIME: u64 = (1 << 61) - 1;
+
+/// The hash of a text with the hash `before` and one more character.
+fn extend(before: u64, c: char, base: u64) -> u64 {
+    (multiply(before, base) + u64::from(c) + 1) % PRIME
+}
 
 fn multiply(a: u64, b: u64) -> u64 {
     let product = u128::from(a) * u128::from(b) % u128::from(PRIME);
@@ -210,5 +220,18 @@ mod tests {
         let text = "<a b='&lt;c>'><a b=''><a b=\"''>'/><a b='&apos;>'/>";
         let numbers: Vec<_> = found(&names, text).into_iter().map(|(_, n)| n).collect();
         assert_eq!(numbers, [0, 1, 2, 3]);
+    }
+
+    /// Names of many lengths, each of which could be anywhere.
+    #[test]
+    fn many_lengths_take_linear_time() {
+        let names: Vec<_> = (0..1000)
+            .map(|length| format!("<a {}>", "[]".repeat(length)))
+            .collect();
+        let names = Names::new(names.iter().map(String::as_str));
+        let start = std::time::Instant::now();
+        assert_eq!(names.find_in(&"[]".repeat(1_000_000)), []);
+        assert_eq!(names.find_in(&"<a []".repeat(400_000)), []);
+        assert!(start.elapsed().as_secs() < 20);
     }
 }
