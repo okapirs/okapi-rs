@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
+use std::rc::Rc;
 
 use okapi_core::{Foreign, Place, Replacement, ReplacementPart, Site};
 
@@ -13,8 +14,8 @@ use crate::encode::{
     References, SECTION_END, SECTION_START, is_xml_character, line_break, reference,
     split_section_ends,
 };
-use crate::parser::{Parser, TagKind, Token, is_whitespace, is_xml_name};
-use crate::reference::{self, Reference};
+use crate::names::Names;
+use crate::parser::{Parser, TagKind, Token, is_xml_name};
 use crate::text::UNIT_MARKER;
 use crate::{balance, entities, tag};
 
@@ -201,6 +202,7 @@ pub fn replace(
     input: &str,
     site: &Site,
     content: &str,
+    is_for_xml: bool,
     edits: &[Replacement],
 ) -> (Vec<Replacement>, Vec<Range<usize>>) {
     let span = site.span.clone();
@@ -230,6 +232,7 @@ pub fn replace(
             Place::Unquoted => Some(b'"'),
             Place::Content | Place::Verbatim => None,
         },
+        is_for_xml,
         own_tags: OnceCell::new(),
     };
     let mut changes = Vec::with_capacity(edits.len());
@@ -398,17 +401,27 @@ struct Writer<'a> {
     line_break: &'static str,
     /// The quote around the document.
     quote: Option<u8>,
-    /// Where the document has tags that any subfilter knows, so that it writes them as they are.
+    /// Whether the subfilter reads XML.
+    is_for_xml: bool,
+    /// Where the document has tags that the subfilter knows, so that it writes them as they are.
     own_tags: OnceCell<Vec<Range<usize>>>,
 }
 
 /// New text of the document.
 struct NewText {
     text: String,
-    /// The kind of the tag of the XML that it is in.
+    around: Around,
+}
+
+/// What a text is in.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Around {
+    /// The kind of the tag of the XML.
     tag: Option<TagKind>,
-    /// The quote around it in that tag.
+    /// The quote in that tag.
     quote: Option<u8>,
+    /// Where the tag begins that the subfilter knows.
+    own_tag: Option<usize>,
 }
 
 enum Part {
@@ -497,6 +510,10 @@ impl Writer<'_> {
         let mut copied = Vec::new();
         let mut at = edit.span.start;
         let mut sections = Sections::new(self.is_in_section(at));
+        let own_tag_around = |at| match self.tag_spans.is_empty() {
+            true => None,
+            false => self.own_tag_around(at),
+        };
         let first_quote = self.tag_around(at).and_then(|_| self.quote_before(at));
         for (index, part) in edit.content.iter().enumerate() {
             match part {
@@ -504,14 +521,23 @@ impl Writer<'_> {
                     let tag = self.tag_around(at).filter(|&tag| tag != TagKind::Cdata);
                     if tag.is_some() {
                         let quote = first_quote.or_else(|| self.quote_before(at));
-                        push(text, tag, quote, &mut parts);
+                        let own_tag = own_tag_around(at);
+                        push(
+                            text,
+                            Around {
+                                tag,
+                                quote,
+                                own_tag,
+                            },
+                            &mut parts,
+                        );
                     } else {
                         let next = edit.content.get(index + 1);
                         let is_section = next.is_some_and(|next| match next {
                             ReplacementPart::Copy(span) => self.is_in_section(span.start),
                             ReplacementPart::Text(_) => false,
                         });
-                        sections.push(text, is_section, &mut parts);
+                        sections.push(text, own_tag_around(at), is_section, &mut parts);
                     }
                 }
                 ReplacementPart::Copy(span) => {
@@ -565,15 +591,55 @@ impl Writer<'_> {
         })
     }
 
-    /// Whether the document has a tag at `span` that is neither text nor in another tag.
-    fn is_own_tag(&self, span: &Range<usize>) -> bool {
-        let tags = self.own_tags.get_or_init(|| {
-            let tags = Parser::new(self.content).filter_map(|token| match token {
+    /// Whether an edit of `span` keeps a part of a tag of the XML and replaces its start or end.
+    /// The tag of the document that it is in can end earlier than the one of the XML.
+    fn cuts_tag(&self, span: &Range<usize>, copied: &Spans) -> bool {
+        let first = self.piece_at(span.start);
+        let after = self.pieces[first..].partition_point(|piece| piece.inner.start < span.end);
+        let after = first + after;
+        let mut tags = self.pieces[first..after].chunk_by(|a, b| a.tag.is_some() && a.tag == b.tag);
+        tags.any(|pieces| {
+            let (piece, last) = (&pieces[0], &pieces[pieces.len() - 1]);
+            let Some(tag) = piece.tag.filter(|tag| tag.kind != TagKind::Cdata) else {
+                return false;
+            };
+            let (start, end) = (piece.inner.start, last.inner.end);
+            let next = self.pieces.get(after).and_then(|next| next.tag);
+            let begins_before = tag.start < piece.outer.start || start < span.start;
+            let ends_after = end > span.end || (end == span.end && next == Some(tag));
+            if begins_before && ends_after {
+                return false;
+            }
+            let keeps_start = begins_before || copied.overlap(&(start..start + 1));
+            let keeps_end = ends_after || copied.overlap(&(end - 1..end));
+            let keeps_any = begins_before || ends_after || copied.overlap(&(start..end));
+            keeps_any && !(keeps_start && keeps_end)
+        })
+    }
+
+    /// The tags of the document that are neither text nor in another tag.
+    fn own_tags(&self) -> &[Range<usize>] {
+        self.own_tags.get_or_init(|| {
+            let parser = Parser::new(self.content);
+            let parser = parser.for_xml(self.is_for_xml).with_marks(true);
+            let tags = parser.filter_map(|token| match token {
                 Token::Tag(tag) => Some(tag.span()),
                 _ => None,
             });
             tags.collect()
-        });
+        })
+    }
+
+    /// Where the one begins that a place is in the middle of.
+    fn own_tag_around(&self, at: usize) -> Option<usize> {
+        let tags = self.own_tags();
+        let next = tags.partition_point(|tag| tag.end <= at);
+        let tag = tags.get(next).filter(|tag| tag.start < at)?;
+        Some(tag.start)
+    }
+
+    fn is_own_tag(&self, span: &Range<usize>) -> bool {
+        let tags = self.own_tags();
         let next = tags.partition_point(|tag| tag.start < span.start);
         tags.get(next) == Some(span)
     }
@@ -604,8 +670,11 @@ impl Writer<'_> {
     /// Text of the document that the XML cannot be copied for.
     fn push_text(&self, span: Range<usize>, parts: &mut Vec<Part>) {
         let tag = self.tag_around(span.start);
-        let tag = tag.or_else(|| self.tag_around(span.end));
-        push(&self.content[span], tag, None, parts);
+        let around = Around {
+            tag: tag.or_else(|| self.tag_around(span.end)),
+            ..Around::default()
+        };
+        push(&self.content[span], around, parts);
     }
 
     /// Adds where a part of the document is in the XML, without anything else that is between.
@@ -647,17 +716,17 @@ impl Writer<'_> {
     /// Writes text with the parts of the XML that it names.
     fn write(&self, text: &NewText, known: &mut Known, output: &mut Vec<ReplacementPart>) {
         let found = known.names_in(text);
-        let NewText { text, tag, quote } = text;
-        let quote = quote.or(self.quote);
+        let NewText { text, around } = text;
+        let (tag, quote) = (around.tag, around.quote.or(self.quote));
         let mut copied = 0;
         let mut encoded = String::with_capacity(text.len());
         for (name, span) in found {
-            self.encode(&text[copied..name.start], *tag, quote, &mut encoded);
+            self.encode(&text[copied..name.start], tag, quote, &mut encoded);
             output.push(ReplacementPart::Text(std::mem::take(&mut encoded)));
             output.push(ReplacementPart::Copy(span));
             copied = name.end;
         }
-        self.encode(&text[copied..], *tag, quote, &mut encoded);
+        self.encode(&text[copied..], tag, quote, &mut encoded);
         output.push(ReplacementPart::Text(encoded));
     }
 
@@ -803,54 +872,60 @@ impl Sections {
 
     /// Adds text that the subfilter has written for its place. `is_section` says whether
     /// what follows it is from a section of the XML.
-    fn push(&mut self, mut text: &str, is_section: bool, parts: &mut Vec<Part>) {
+    fn push(
+        &mut self,
+        mut text: &str,
+        own_tag: Option<usize>,
+        is_section: bool,
+        parts: &mut Vec<Part>,
+    ) {
         const START: &str = SECTION_START;
         const END: &str = SECTION_END;
+        let outside = Around {
+            own_tag,
+            ..Around::default()
+        };
+        let inside = Around {
+            tag: Some(TagKind::Cdata),
+            ..Around::default()
+        };
         self.is_known |= self.in_section;
         loop {
             if self.in_section {
                 let Some(end) = text.find(END) else {
-                    return push(text, Some(TagKind::Cdata), None, parts);
+                    return push(text, inside, parts);
                 };
                 let (section, rest) = text.split_at(end + END.len());
-                push(section, Some(TagKind::Cdata), None, parts);
+                push(section, inside, parts);
                 text = rest;
                 self.in_section = false;
                 continue;
             }
             let Some(start) = text.find(START) else {
                 self.is_known &= !text.contains(END);
-                return push(text, None, None, parts);
+                return push(text, outside, parts);
             };
             let (before, rest) = text.split_at(start);
             let (limit, rest) = rest.split_at(START.len());
             self.is_known &= !before.contains(END);
-            push(before, None, None, parts);
+            push(before, outside, parts);
             self.in_section = self.is_known || (is_section && rest.is_empty());
-            push(
-                limit,
-                self.in_section.then_some(TagKind::Cdata),
-                None,
-                parts,
-            );
+            push(limit, if self.in_section { inside } else { outside }, parts);
             text = rest;
         }
     }
 }
 
-fn push(text: &str, tag: Option<TagKind>, quote: Option<u8>, parts: &mut Vec<Part>) {
+fn push(text: &str, around: Around, parts: &mut Vec<Part>) {
     if text.is_empty() {
         return;
     }
     match parts.last_mut() {
         // A name can be in two parts of the text.
-        Some(Part::Text(last)) if (last.tag, last.quote) == (tag, quote) => {
-            last.text.push_str(text);
-        }
+        Some(Part::Text(last)) if last.around == around => last.text.push_str(text),
         _ => parts.push(Part::Text(NewText {
             text: text.to_owned(),
-            tag,
-            quote,
+            around,
         })),
     }
 }
@@ -861,11 +936,22 @@ fn push(text: &str, tag: Option<TagKind>, quote: Option<u8>, parts: &mut Vec<Par
 struct Known {
     /// The tags among them that lack their partners.
     unmatched: Shape,
-    /// By their [`key`], and whether the subfilter knows them as tags.
-    names: HashMap<(String, bool), VecDeque<Named>>,
+    names: Rc<Names>,
+    /// By the number of their name.
+    parts: HashMap<(usize, Written), VecDeque<Named>>,
     has_tags: bool,
     /// Whether new text has the mark of an attribute without its tag. Nobody would know it.
     lacks_tag: bool,
+}
+
+/// How a subfilter writes a name.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Written {
+    /// As the tag that it is.
+    Tag,
+    /// As text in the tag that begins there.
+    In(usize),
+    Text,
 }
 
 /// What a name in a document stands for.
@@ -882,105 +968,108 @@ enum Named {
 impl Known {
     /// Those in the part of the document at `span`, except for the `copied` ones.
     fn new(writer: &Writer<'_>, span: Range<usize>, copied: Vec<Range<usize>>) -> Self {
-        let mut known = Self {
-            names: HashMap::new(),
-            has_tags: false,
-            lacks_tag: false,
-            unmatched: Shape::default(),
-        };
         let copied = Spans::new(copied);
         let pieces = &writer.pieces[writer.piece_at(span.start)..];
         let after = pieces.partition_point(|piece| piece.inner.start < span.end);
         let pieces = &pieces[..after];
-        let mut has_markers = false;
-        for piece in pieces.iter().filter(|piece| !copied.overlap(&piece.inner)) {
-            known.has_tags |= piece.tag.is_some();
-            has_markers |= piece.kind == PieceKind::Marker;
-        }
-        if !known.has_tags && !has_markers {
-            return known;
-        }
-        let text = &writer.content[span.clone()];
-        let in_tag = writer.tag_around(span.start).is_some();
-        let mut names = all_names(text, known.has_tags);
+        let is_whole = |place: &Range<usize>| {
+            span.start <= place.start && place.end <= span.end && !copied.overlap(place)
+        };
         let tags = pieces.chunk_by(|a, b| a.tag.is_some() && a.tag == b.tag);
-        names.extend(tags.filter_map(|tag| {
+        let tags = tags.filter_map(|tag| {
             let (first, last) = (tag.first()?, tag.last()?);
-            first.tag?;
-            let start = first.inner.start.checked_sub(span.start)?;
-            (last.inner.end <= span.end).then(|| start..last.inner.end - span.start)
-        }));
-        names.sort_unstable_by_key(|name| (name.start, name.end));
-        names.dedup();
+            let is_tag = first.tag?.kind != TagKind::Cdata;
+            let place = first.inner.start..last.inner.end;
+            (is_tag && is_whole(&place)).then_some((place, first.outer.start..last.outer.end))
+        });
+        let tags: Vec<_> = tags.collect();
+        let markers = pieces.iter().filter(|piece| {
+            piece.kind == PieceKind::Marker && !piece.inner.is_empty() && is_whole(&piece.inner)
+        });
+        let places = tags.iter().map(|(place, _)| place);
+        let places = places.chain(markers.map(|piece| &piece.inner));
+        let names = Names::new(places.map(|place| &writer.content[place.clone()]));
+        let mut known = Self {
+            unmatched: Shape::default(),
+            parts: HashMap::new(),
+            has_tags: !tags.is_empty(),
+            lacks_tag: false,
+            names: Rc::new(names),
+        };
+        let in_tag = writer.tag_around(span.start).is_some();
         // Where the last tag of the XML ends.
         let mut end = 0;
-        for name in names {
+        let mut found = 0;
+        for (name, number) in known.names.find_in(&writer.content[span.clone()]) {
             let place = span.start + name.start..span.start + name.end;
             if copied.overlap(&place) {
                 continue;
             }
-            let first = pieces.partition_point(|piece| piece.inner.end <= place.start);
-            let piece = &pieces[first];
-            let is_tag = !text[name.clone()].starts_with('[');
-            let named = match piece.tag {
-                Some(_) if name.start < end && (is_tag || piece.kind != PieceKind::Marker) => {
-                    continue;
+            let is_tag = !writer.content[place.clone()].starts_with('[');
+            let piece = &pieces[pieces.partition_point(|piece| piece.inner.end <= place.start)];
+            let is_marker = piece.kind == PieceKind::Marker && piece.inner == place;
+            if piece.tag.is_some_and(|tag| tag.kind == TagKind::Cdata) {
+                continue;
+            }
+            let tag = tags.binary_search_by_key(&place.start, |(tag, _)| tag.start);
+            let named = match tag {
+                Ok(index) if tags[index].0 == place => {
+                    end = place.end;
+                    found += 1;
+                    let outer = tags[index].1.clone();
+                    known.unmatched.add(&writer.input[outer.clone()]);
+                    Named::Part(outer)
                 }
-                Some(tag) if tag.kind == TagKind::Cdata && piece.inner.start < place.start => {
-                    continue;
-                }
-                Some(_) if !is_tag && !in_tag => match piece.kind {
-                    PieceKind::Marker => Named::Attribute,
-                    _ => Named::Text,
-                },
-                Some(TagId { start: tag, .. }) if is_tag && tag == piece.outer.start => {
-                    let after = pieces.partition_point(|piece| piece.inner.start < place.end);
-                    let last = &pieces[after - 1];
-                    match last.inner.end == place.end {
-                        true => Named::Part(tag..last.outer.end),
-                        false => Named::Text,
-                    }
-                }
-                _ if piece.kind == PieceKind::Marker && piece.inner == place => {
-                    Named::Part(piece.outer.clone())
-                }
+                // It comes with its tag.
+                _ if place.start < end && !is_marker => continue,
+                _ if is_marker && piece.tag.is_some() && !in_tag => Named::Attribute,
+                _ if is_marker => Named::Part(piece.outer.clone()),
                 _ => Named::Text,
             };
-            if let (true, Named::Part(outer)) = (is_tag, &named) {
-                known.unmatched.add(&writer.input[outer.clone()]);
-                end = name.end;
-            }
-            let is_own = is_tag && writer.is_own_tag(&place);
-            let same = known.names.entry((key(&text[name]), is_own)).or_default();
+            let written = match is_tag {
+                true if writer.is_own_tag(&place) => Written::Tag,
+                true => match writer.own_tag_around(place.start) {
+                    Some(tag) => Written::In(tag),
+                    None => Written::Text,
+                },
+                false => Written::Text,
+            };
+            let same = known.parts.entry((number, written)).or_default();
             // What was text can still be text without the tag.
             match (&named, same.back()) {
                 (Named::Text, Some(Named::Attribute)) => same.push_front(named),
                 _ => same.push_back(named),
             }
         }
+        // With what follows it, a tag can look like another one that is longer.
+        known.lacks_tag = found < tags.len() || writer.cuts_tag(&span, &copied);
         known
     }
 
     /// The names in new text and what each stands for. A CDATA section has none.
     fn names_in(&mut self, text: &NewText) -> Vec<(Range<usize>, Range<usize>)> {
-        if self.names.is_empty() || text.tag == Some(TagKind::Cdata) {
+        if self.parts.is_empty() || text.around.tag == Some(TagKind::Cdata) {
             return Vec::new();
         }
         let mut found = Vec::new();
         let mut end = 0;
-        let text = &*text.text;
-        for name in all_names(text, self.has_tags) {
+        let NewText { text, around } = text;
+        for (name, number) in self.names.find_in(text) {
             // It is a part of the last one.
             if name.start < end {
                 continue;
             }
             // Tags that the subfilter knows are only text if it writes them with references.
-            let is_tag = text[name.start..].starts_with('<');
-            let mut key = (key(&text[name.clone()]), is_tag);
-            if is_tag && !self.names.contains_key(&key) {
-                key.1 = false;
-            }
-            let Some(same) = self.names.get_mut(&key) else {
+            let is_as_it_is = text[name.start..].starts_with('<');
+            let written = match around.own_tag {
+                _ if text[name.clone()].starts_with('[') => Written::Text,
+                Some(tag) => Written::In(tag),
+                None if is_as_it_is && self.parts.contains_key(&(number, Written::Tag)) => {
+                    Written::Tag
+                }
+                None => Written::Text,
+            };
+            let Some(same) = self.parts.get_mut(&(number, written)) else {
                 continue;
             };
             // The last one stays, for a translation that repeats it.
@@ -1008,7 +1097,8 @@ impl Known {
             return true;
         }
         let mut names = Self {
-            names: self.names.clone(),
+            names: Rc::clone(&self.names),
+            parts: self.parts.clone(),
             unmatched: Shape::default(),
             ..*self
         };
@@ -1025,91 +1115,6 @@ impl Known {
     }
 }
 
-/// More than the characters of any reference that is worth reading.
-const LONGEST_REFERENCE: usize = 20;
-
-/// What the name of a tag or mark is known by. A subfilter can change its whitespace, and write
-/// characters as references or the other way round.
-fn key(name: &str) -> String {
-    let mut key = String::with_capacity(name.len());
-    let mut rest = name;
-    while let Some(at) = rest.find(|c: char| c == '&' || is_whitespace(c)) {
-        key.push_str(&rest[..at]);
-        rest = &rest[at..];
-        let Some(mut after) = rest.strip_prefix('&') else {
-            rest = rest.trim_start_matches(is_whitespace);
-            continue;
-        };
-        // The ampersand can be one of a reference to it, again and again.
-        while let Some(more) = after.strip_prefix("amp;") {
-            after = more;
-        }
-        let longest = after.char_indices().nth(LONGEST_REFERENCE);
-        let start = format!("&{}", &after[..longest.map_or(after.len(), |(at, _)| at)]);
-        rest = match reference::read(&start, 0, false) {
-            Some(Reference {
-                end,
-                character: Some(c),
-            }) => {
-                key.push(c);
-                &after[end - 1..]
-            }
-            _ => {
-                key.push('&');
-                after
-            }
-        };
-    }
-    key.push_str(rest);
-    key
-}
-
-/// Text with characters instead of the references that a subfilter writes for them.
-struct Unescaped<'t> {
-    text: Cow<'t, str>,
-    /// Places after references, here and in the original text.
-    places: Vec<(usize, usize)>,
-}
-
-impl<'t> Unescaped<'t> {
-    fn new(text: &'t str) -> Self {
-        let mut places = Vec::new();
-        let mut unescaped = String::new();
-        let mut copied = 0;
-        for (at, _) in text.match_indices('&') {
-            let reference = reference::read(text, at, false).filter(|_| at >= copied);
-            let Some(Reference {
-                end,
-                character: Some(c),
-            }) = reference
-            else {
-                continue;
-            };
-            unescaped.push_str(&text[copied..at]);
-            unescaped.push(c);
-            copied = end;
-            places.push((unescaped.len(), copied));
-        }
-        let text = match copied {
-            0 => text.into(),
-            _ => {
-                unescaped.push_str(&text[copied..]);
-                unescaped.into()
-            }
-        };
-        Self { text, places }
-    }
-
-    /// Where a part of it is in the original text.
-    fn place(&self, span: &Range<usize>) -> Range<usize> {
-        let place = |at| match self.places.partition_point(|&(new, _)| new <= at) {
-            0 => at,
-            next => self.places[next - 1].1 + (at - self.places[next - 1].0),
-        };
-        place(span.start)..place(span.end)
-    }
-}
-
 /// The names of tags without partners.
 #[derive(Default, PartialEq, Eq)]
 struct Shape {
@@ -1120,7 +1125,7 @@ struct Shape {
 impl Shape {
     /// Adds what follows, if that is a tag.
     fn add(&mut self, text: &str) {
-        let Some(Token::Tag(tag)) = tag_parser(text).next() else {
+        let Some(Token::Tag(tag)) = Parser::new(text).for_xml(true).next() else {
             return;
         };
         match tag.kind {
@@ -1131,56 +1136,6 @@ impl Shape {
             _ => {}
         }
     }
-}
-
-/// Reads the tags of the XML in the text of a document, with their marks.
-fn tag_parser(text: &str) -> Parser<'_> {
-    Parser::new(text).for_xml(true).with_marks(true)
-}
-
-/// Where `text` has what could be a name, in order. Its tags can have others in them, and
-/// they can be written with references.
-fn all_names(text: &str, with_tags: bool) -> Vec<Range<usize>> {
-    let names_in = |span: Range<usize>, found: &mut Vec<Range<usize>>| {
-        let place = |name: Range<usize>| span.start + name.start..span.start + name.end;
-        let text = &text[span.clone()];
-        found.extend(names(text, with_tags).into_iter().map(place));
-        let unescaped = Unescaped::new(text);
-        if with_tags && !unescaped.places.is_empty() {
-            let names = names(&unescaped.text, with_tags).into_iter();
-            found.extend(names.map(|name| place(unescaped.place(&name))));
-        }
-    };
-    let mut found = Vec::new();
-    names_in(0..text.len(), &mut found);
-    for index in 0..found.len() {
-        let name = found[index].clone();
-        if !text[name.clone()].starts_with('[') {
-            names_in(name.start + 1..name.end, &mut found);
-        }
-    }
-    found.sort_unstable_by_key(|name| (name.start, name.end));
-    found.dedup();
-    found
-}
-
-/// Where `text` has what could be a name as it is, in order.
-fn names(text: &str, with_tags: bool) -> Vec<Range<usize>> {
-    let markers = text.match_indices("[#$").filter_map(|(start, _)| {
-        let name = &text[start + 3..];
-        let length = name.find(|c: char| !c.is_ascii_alphanumeric() && c != '_')?;
-        let end = start + 3 + length;
-        text[end..].starts_with(']').then_some(start..end + 1)
-    });
-    let mut names: Vec<_> = markers.collect();
-    if with_tags {
-        names.extend(tag_parser(text).filter_map(|token| match token {
-            Token::Tag(tag) => Some(tag.span()),
-            _ => None,
-        }));
-        names.sort_unstable_by_key(|name| name.start);
-    }
-    names
 }
 
 /// Ordered parts of a document that do not touch each other.

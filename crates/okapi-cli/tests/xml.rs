@@ -1102,6 +1102,130 @@ elements: {img: {ruleTypes: [INLINE], translatableAttributes: [alt]}}";
     }
 }
 
+const ANY_TAGS: &str = "attributes: {'title|alt|a[1-4]': {ruleTypes: [ATTRIBUTE_TRANS]}}
+elements: {p: {ruleTypes: [TEXTUNIT]}, '[bci]|image|a·b': {ruleTypes: [INLINE]}}
+global_pcdata_subfilter: okf_html";
+
+/// A subfilter writes references in tags in another way, also in such that XML has a reason for.
+#[test]
+fn references_in_tags_do_not_matter() {
+    let words = ["see", "bold", "word", "tip", "end"].map(|word| (word, word.to_uppercase()));
+    let words = words.each_ref().map(|(word, new)| (*word, new.as_str()));
+    let values = [
+        "a&#32;b",
+        "a&#x20;b",
+        "a&#9;b",
+        "a&#10;b",
+        "a&#13; b",
+        "&#38;lt;",
+        "&#x26;#38;gt;",
+        "&apos;&gt;",
+        "&apos;>",
+        "&apos;&lt;",
+        "&apos;x=",
+        "&#39;/>",
+        "&amp;apos;",
+        "&amp;#38;",
+        "[#$tu2]",
+        "&#38;&#108;&#116;;",
+        "&lt;b>",
+        "&#xA0;;",
+        "😀&amp;copy;",
+    ];
+    for value in values {
+        for input in [
+            format!("<p>&lt;img alt=\"see <image id='{value}'/>\"&gt; word</p>"),
+            format!("<p>&lt;img alt=\"see <b id='{value}'>bold</b>\"&gt; word</p>"),
+            format!("<p>&lt;img alt=\"see <b id='{value}' title='tip'/> end\"&gt; word</p>"),
+            format!("<p>word <a·b id='{value}'/> and <c id='y'/> end</p>"),
+            format!("<p>word <a·b id='{value}'>bold</a·b> end</p>"),
+            format!(
+                "<p>&lt;img alt=\"see &lt;i a='&lt;i b=&amp;quot;<b id='{value}'/>&amp;quot;>'>\"&gt;</p>"
+            ),
+        ] {
+            let filter = configured(ANY_TAGS);
+            let (output, report) = change(&filter, &input, |xliff| with_words(xliff, &words));
+            assert_eq!(report.issues, [], "{input}");
+            // The text around them can have other references.
+            let tags = |text: &str| {
+                let tags = text.split('<').skip(1).map(|tag| {
+                    let end = tag
+                        .find(&format!("{value}'"))
+                        .map_or(0, |at| at + value.len());
+                    let end = end + tag[end..].find('>').unwrap();
+                    tag[..end].to_owned()
+                });
+                tags.collect::<Vec<_>>()
+            };
+            assert_eq!(
+                tags(&output),
+                tags(&input.replace("tip", "TIP")),
+                "{output}"
+            );
+            for word in ["see", "bold", "word", "tip", "end"] {
+                assert!(!output.contains(word), "{output}");
+            }
+        }
+    }
+}
+
+/// The quote of a tag of the XML can end an attribute of the HTML, which then has half of it.
+#[test]
+fn tags_are_not_cut() {
+    for input in [
+        "<p>&lt;img alt=\"see &lt;i a=''&gt;<b id=\"&#xA0;;\"/>\"&gt;</p>",
+        "<p>word &lt;img alt=\"see<a·b  id=\"&#39;é\"/>\"&gt;</p>",
+    ] {
+        let filter = configured(ANY_TAGS);
+        let (output, report) = change(&filter, input, |xliff| with_words(xliff, &[("see", "SEE")]));
+        assert_eq!(output, input);
+        let kinds: Vec<_> = report.issues.iter().map(|issue| &issue.kind).collect();
+        assert_eq!(kinds, [&IssueKind::NotWritten]);
+    }
+}
+
+/// Only text where a tag is can stand for it.
+#[test]
+fn typed_tags_stay_text() {
+    let input = "<p>&lt;img alt=\"see <b>bold</b>\"&gt; word</p>";
+    for typed in ["the &lt;b>x&lt;/b> tag", "&lt;b>"] {
+        let filter = configured(ANY_TAGS);
+        let (output, report) = change(&filter, input, |xliff| {
+            with_words(xliff, &[("see", "SEE"), ("word", typed)])
+        });
+        let typed = typed.replace('>', "&gt;").replace("&lt;", "&amp;lt;");
+        let expected = input.replace("see", "SEE").replace("word", &typed);
+        assert_eq!(output, expected);
+        assert_eq!(report.issues, []);
+    }
+}
+
+/// Tags that differ in whitespace are not the same.
+#[test]
+fn tags_with_other_whitespace_can_be_swapped() {
+    let input = "<p>&lt;img alt=\"one <i c='d e'/> two <i c='de'/>\"&gt; word</p>";
+    let (output, report) = change(&configured(ANY_TAGS), input, |xliff| {
+        let swapped = xliff.replace("d e'", "D'").replace("de'", "d e'");
+        let swapped = swapped.replace("D'", "de'");
+        // Only in the targets.
+        let sources = xliff.split_inclusive("</source>");
+        let targets = swapped.split_inclusive("</source>");
+        let mut both = String::new();
+        for (old, new) in sources.zip(targets) {
+            let source = old.find("<source").unwrap_or(old.len());
+            let new_source = new.find("<source").unwrap_or(new.len());
+            both.push_str(&new[..new_source]);
+            both.push_str(&old[source..]);
+        }
+        both
+    });
+    assert_eq!(
+        output,
+        "<p>&lt;img alt=\"one <i c='de'/> two <i c='d e'/>\"&gt; word</p>"
+    );
+    assert_eq!(report.issues, []);
+}
+
 /// HTML in a text can have an attribute with tags of the XML.
 #[test]
 fn tags_in_escaped_attributes_stay_tags() {

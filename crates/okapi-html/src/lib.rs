@@ -28,6 +28,7 @@ mod embed;
 mod encode;
 mod entities;
 mod extract;
+mod names;
 mod parser;
 mod reference;
 mod rules;

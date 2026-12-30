@@ -33,7 +33,8 @@ pub type Subfilter = Arc<dyn Filter + Send + Sync>;
 /// - codes that move into a CDATA section or out of one stay what they are, so the section is
 ///   interrupted;
 /// - tags in a text that a subfilter reads stay tags, and those written with references
-///   stay text. Okapi escapes them all;
+///   stay text. Okapi escapes them all. If a quote in such a tag ends the attribute of the HTML
+///   that it is in, a translation of the text there is left out;
 /// - the subfilter sees such a tag as it is in the document, with a mark such as `[#$tu2]`
 ///   for each attribute that is a unit of its own. If one of its attributes is an
 ///   identifier or a language, Okapi leaves only `[#$dp1]` of the tag, as a part of the text.
@@ -76,6 +77,8 @@ pub struct XmlStreamFilter {
 }
 
 impl XmlStreamFilter {
+    const ID: &'static str = "okf_xmlstream";
+
     /// Fails if the configuration names a subfilter.
     pub fn new(config: XmlConfig) -> Result<Self, FilterError> {
         Self::with_subfilters(config, |name| {
@@ -142,13 +145,14 @@ impl Embedding for XmlStreamFilter {
         content: &str,
         edits: &[Replacement],
     ) -> (Vec<Replacement>, Vec<Range<usize>>) {
-        embed::replace(&self.config.rules, input, site, content, edits)
+        let is_for_xml = self.filter(site.place).id() == Self::ID;
+        embed::replace(&self.config.rules, input, site, content, is_for_xml, edits)
     }
 }
 
 impl Filter for XmlStreamFilter {
     fn id(&self) -> &'static str {
-        "okf_xmlstream"
+        Self::ID
     }
 
     fn mime_type(&self) -> &'static str {

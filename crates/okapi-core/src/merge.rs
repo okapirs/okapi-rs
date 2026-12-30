@@ -141,6 +141,7 @@ pub fn merge(
             changed: Vec::new(),
         },
         unreadable: None,
+        budget: budget(original),
     };
     let mut report = MergeReport::default();
     filter.extract(original, &mut |event| match event {
@@ -205,6 +206,8 @@ struct Layers<'f, 'a> {
     inner: Layer<'f, 'a>,
     /// A filter that sent an inner document without a [`Filter::embedding`] for it.
     unreadable: Option<&'static str>,
+    /// For the search for broken changes in all inner documents.
+    budget: usize,
 }
 
 struct Layer<'f, 'a> {
@@ -272,7 +275,10 @@ impl<'a> Layers<'_, 'a> {
             return;
         }
         let broken = match inner_filter.checker(&content) {
-            Some(checker) => inner_edits.leave_out(&content, checker).1,
+            Some(checker) => {
+                let budget = &mut self.budget;
+                inner_edits.leave_out(&content, checker, budget).1
+            }
             None => Vec::new(),
         };
         let changes = inner_edits.into_replacements();
@@ -837,12 +843,19 @@ impl Edits {
         if self.repeated.max(self.planned) > self.max_repeated {
             return Err(FilterError::TooLarge);
         }
-        Ok(self.leave_out(original, checker.unwrap_or_else(|| Box::new(|_| true))))
+        let checker = checker.unwrap_or_else(|| Box::new(|_| true));
+        Ok(self.leave_out(original, checker, &mut budget(original)))
     }
 
     /// Forgets the changes that `checker` does not allow. Returns the document with all others,
-    /// and where those are, in order.
-    fn leave_out(&mut self, original: &str, checker: Checker<'_>) -> (String, Vec<Range<usize>>) {
+    /// and where those are, in order. `budget` is how much to read again in the search for them,
+    /// before all changes that could be at fault are left out.
+    fn leave_out(
+        &mut self,
+        original: &str,
+        checker: Checker<'_>,
+        budget: &mut usize,
+    ) -> (String, Vec<Range<usize>>) {
         let mut left_out = Vec::new();
         if self.list.is_empty() {
             return (original.to_owned(), left_out);
@@ -855,29 +868,26 @@ impl Edits {
         let mut edits: Vec<_> = edits.collect();
         let written = &mut self.written;
         let mut merged = written.edited(original, &edits);
-        // How much to read again in the search for the edits at fault, before all the others are
-        // left out as well.
-        let mut budget = MAX_CHECKED.max(original.len().saturating_mul(50));
         let mut fine = 0;
         while fine < edits.len() && !checker(&merged) {
             // The first edits are fine together, and all of them are not.
             let mut broken = edits.len();
-            while fine + 1 < broken && budget > 0 {
+            while fine + 1 < broken && *budget > 0 {
                 let middle = fine.midpoint(broken);
                 merged = written.edited(original, &edits[..middle]);
-                budget = budget.saturating_sub(merged.len());
+                *budget = budget.saturating_sub(merged.len());
                 match checker(&merged) {
                     true => fine = middle,
                     false => broken = middle,
                 }
             }
-            if budget == 0 {
+            if *budget == 0 {
                 left_out.extend(edits.drain(fine..).map(|edit| edit.span));
             } else {
                 left_out.push(edits.remove(broken - 1).span);
             }
             merged = written.edited(original, &edits);
-            budget = budget.saturating_sub(merged.len());
+            *budget = budget.saturating_sub(merged.len());
         }
         let edits = edits.into_iter();
         self.list = edits
@@ -886,6 +896,11 @@ impl Edits {
         left_out.sort_unstable_by_key(|span| (span.start, span.end));
         (merged, left_out)
     }
+}
+
+/// How much to read again of a document and of those in it, see [`Edits::leave_out`].
+fn budget(document: &str) -> usize {
+    MAX_CHECKED.max(document.len().saturating_mul(50))
 }
 
 /// Which one of some changes, in order and without overlaps, has the one of a unit in it. An
