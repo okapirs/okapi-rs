@@ -16,7 +16,7 @@ use okapi_openxml::{
     DocumentKind, ExcelConfig, ExcelFilter, Package, PartEvent, PowerPointConfig, PowerPointFilter,
     WordConfig, WordFilter,
 };
-use okapi_xliff::{Options, Writer};
+use okapi_xliff::{Options, TranslatedXliff, Writer, XliffConfig, XliffFilter};
 
 const USAGE: &str = "\
 Usage:
@@ -26,7 +26,8 @@ Usage:
 extract writes <file>.xlf, and merge writes <name>.out.<extension>.
 
 Options:
-  -f <format>    json, html, xhtml, xml, dita, docx, xlsx or pptx, if the file name does not tell
+  -f <format>    json, html, xhtml, xml, dita, xliff, sdlxliff, docx, xlsx or pptx, if the file
+                 name does not tell
   -c <config>    a filter configuration of Okapi (.fprm)
   -ie <encoding> for documents that do not name their encoding (UTF-8)
   -o <output>    another output file";
@@ -103,6 +104,20 @@ fn is_office(format: &str) -> bool {
     word || excel || powerpoint
 }
 
+fn is_xliff(format: &str) -> bool {
+    let general = matches!(format, "xliff" | "xlf" | "xlif");
+    general || matches!(format, "sdlxliff" | "mxliff" | "mqxliff")
+}
+
+fn xliff_filter(arguments: &Arguments, format: &str) -> Result<XliffFilter> {
+    let params = load_params(arguments)?;
+    Ok(XliffFilter::new(match params {
+        Some(params) => XliffConfig::from_params(&params)?,
+        None if format == "sdlxliff" => XliffConfig::sdl(),
+        None => XliffConfig::default(),
+    }))
+}
+
 fn load_filter(arguments: &Arguments, file: &Path) -> Result<Box<dyn Filter>> {
     let format = format_of(arguments, file);
     let config = match &arguments.config {
@@ -169,10 +184,9 @@ fn load_subfilter(arguments: &Arguments, name: &str) -> Result<Subfilter> {
 /// own words if it has any.
 fn load<'b>(
     arguments: &Arguments,
-    filter: &dyn Filter,
+    declared: Option<String>,
     bytes: &'b [u8],
 ) -> Result<(Cow<'b, str>, Encoding, String)> {
-    let declared = filter.declared_encoding(bytes);
     let known = declared.as_deref().and_then(Encoding::for_label);
     let given = arguments.encoding.as_deref();
     let label = match known {
@@ -211,14 +225,26 @@ fn run_extract(arguments: &Arguments) -> Result<()> {
             encoding: "UTF-8",
             config_id: config_id.as_deref(),
         };
-        let xliff = if is_office(&format_of(arguments, file)) {
+        let format = format_of(arguments, file);
+        let xliff = if is_xliff(&format) {
+            let filter = xliff_filter(arguments, &format)?;
+            let declared = XliffFilter::declared_encoding(&bytes);
+            let (input, _, encoding) = load(arguments, declared, &bytes).map_err(at(file))?;
+            let options = Options {
+                mime_type: XliffFilter::MIME_TYPE,
+                encoding: &encoding,
+                ..options
+            };
+            filter.extract(&input, options).map_err(at(file))?
+        } else if is_office(&format) {
             if params.is_none() {
                 params = load_params(arguments)?;
             }
             extract_office(&bytes, params.as_ref(), options).map_err(at(file))?
         } else {
             let filter = load_filter(arguments, file)?;
-            let (input, _, encoding) = load(arguments, &*filter, &bytes).map_err(at(file))?;
+            let declared = filter.declared_encoding(&bytes);
+            let (input, _, encoding) = load(arguments, declared, &bytes).map_err(at(file))?;
             let options = Options {
                 mime_type: filter.mime_type(),
                 encoding: &encoding,
@@ -316,18 +342,32 @@ fn run_merge(arguments: &Arguments) -> Result<()> {
         return Err(USAGE.into());
     };
     let bytes = fs::read(original).map_err(at(original))?;
+    let format = format_of(arguments, original);
+    let translated_bytes = || fs::read(xliff).map_err(at(xliff));
     let read_translations = || {
-        let xliff_bytes = fs::read(xliff).map_err(at(xliff))?;
-        let (translated, _) = decode(&xliff_bytes).map_err(at(xliff))?;
+        let bytes = translated_bytes()?;
+        let (translated, _) = decode(&bytes).map_err(at(xliff))?;
         okapi_xliff::read(&translated).map_err(at(xliff))
     };
-    let (merged, report) = if is_office(&format_of(arguments, original)) {
+    let (merged, report) = if is_xliff(&format) {
+        let filter = xliff_filter(arguments, &format)?;
+        let declared = XliffFilter::declared_encoding(&bytes);
+        let (input, encoding, _) = load(arguments, declared, &bytes).map_err(at(original))?;
+        let translated = translated_bytes()?;
+        let (translated, _) = decode(&translated).map_err(at(xliff))?;
+        let translated = TranslatedXliff::read(&translated).map_err(at(xliff))?;
+        let (merged, report) = filter.merge(&input, &translated).map_err(at(original))?;
+        // It knows how XML has characters that the encoding does not.
+        let xml = XmlStreamFilter::new(XmlConfig::default())?;
+        (encode(&xml, merged, encoding), report)
+    } else if is_office(&format) {
         let params = load_params(arguments)?;
         let translations = read_translations()?;
         merge_office(&bytes, params.as_ref(), &translations).map_err(at(original))?
     } else {
         let filter = load_filter(arguments, original)?;
-        let (input, encoding, _) = load(arguments, &*filter, &bytes).map_err(at(original))?;
+        let declared = filter.declared_encoding(&bytes);
+        let (input, encoding, _) = load(arguments, declared, &bytes).map_err(at(original))?;
         let translations = read_translations()?;
         let (merged, report) = merge(&*filter, &input, &translations).map_err(at(original))?;
         (encode(&*filter, merged, encoding), report)

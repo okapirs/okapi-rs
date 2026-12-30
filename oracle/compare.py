@@ -32,6 +32,7 @@ CONFIGS = {
         *(p for p in sorted(XML_TESTS.glob("*.yml")) if "json" not in p.name),
         *sorted(XML_TESTS.glob("okf_xmlstream@*.fprm")),
     ],
+    "xliff": sorted(configs.glob("okf_xliff@*.fprm")),
     "docx": sorted(set(configs.glob("okf_openxml@*.fprm")) - set(configs.glob("okf_openxml@*-*.fprm"))),
     "xlsx": sorted(configs.glob("okf_openxml@excel-*.fprm")),
     "pptx": sorted(configs.glob("okf_openxml@powerpoint-*.fprm")),
@@ -39,10 +40,11 @@ CONFIGS = {
 SUFFIXES = {
     "html": [".html", ".htm", ".xhtml"],
     "xml": [".xml", ".dita", ".ditamap"],
+    "xliff": [".xliff", ".xlf", ".xlif", ".sdlxliff", ".mxliff", ".mqxliff"],
     "xlsx": [".xlsx", ".xlsm", ".xltx", ".xltm"],
     "pptx": [".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm"],
 }.get(format, [f".{format}"])
-FILTER = {"json": "okf_json", "html": "okf_html", "xml": "okf_xmlstream"}.get(format, "okf_openxml")
+FILTER = {"json": "okf_json", "html": "okf_html", "xml": "okf_xmlstream", "xliff": "okf_xliff"}.get(format, "okf_openxml")
 # How many programs run at once, and on how many files each.
 JOBS = max(2, (os.cpu_count() or 2) - 1)
 BATCH = 60
@@ -96,6 +98,19 @@ def escaped_once(xliff):
     return re.sub(r"<note>.*?</note>", note, xliff, flags=re.S)
 
 
+TARGET = r"(<target[^>]*>)(.*?)(</target>)"
+
+
+def languages(path):
+    """The languages of an XLIFF file, as targets in another one do not count."""
+    if format != "xliff":
+        return "en", "pl"
+    text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="replace")
+    found = [re.search(rf"""\b{which}-language\s*=\s*["']([\w-]+)""", text) for which in ("source", "target")]
+    source, target = (match and match[1] for match in found)
+    return source or "en", target or "pl"
+
+
 def write(path, text):
     path.write_bytes(text.encode("utf-8"))
 
@@ -105,7 +120,7 @@ def pseudo_translate(xliff):
 
     def target(match):
         # The addresses in DOCX files have escapes of their own.
-        code = r"(<(ph|it|bpt|ept)\b.*?</\2>|&amp;#?\w+;|&[^;]+;)"
+        code = r"(<(ph|it|bpt|ept)\b.*?</\2>|</?mrk\b[^>]*>|&amp;#?\w+;|&[^;]+;)"
         parts, position = [], 0
         for protected in re.finditer(code, match[2], flags=re.S):
             parts += [change(match[2][position:protected.start()]), protected[0]]
@@ -115,16 +130,33 @@ def pseudo_translate(xliff):
     def change(text):
         return text.replace("a", "ą/").replace("e", '"ę')
 
+    def first_target(match):
+        # Alternatives do not go back into a document, and neither do these units.
+        if 'translate="no"' in match[1]:
+            return match[0]
+        return match[1] + re.sub(TARGET, target, match[2], count=1, flags=re.S) + match[3]
+
     def sheet_names(match):
         # Excel does not allow each character in them, nor more than 31.
         return match[0].replace("ą/", "ą").replace('"ę', "ę")
 
-    translated = re.sub(r"(<target[^>]*>)(.*?)(</target>)", target, xliff, flags=re.S)
+    if format == "xliff":
+        return re.sub(r"(<trans-unit[^>]*>)(.*?)(</trans-unit>)", first_target, xliff, flags=re.S)
+    translated = re.sub(TARGET, target, xliff, flags=re.S)
     return re.sub(r'<file original="xl/workbook.xml".*?</file>', sheet_names, translated, flags=re.S)
 
 
 def batches(names):
-    return [names[i : i + BATCH] for i in range(0, len(names), BATCH)]
+    """Files with the same languages that one run of Tikal gets."""
+    groups = {}
+    for name in names:
+        groups.setdefault(LANGUAGES[name], []).append(name)
+    return [group[i : i + BATCH] for group in groups.values() for i in range(0, len(group), BATCH)]
+
+
+def options_for(names, options):
+    source, target = LANGUAGES[names[0].removesuffix(".xlf")]
+    return [*options, "-sl", source, "-tl", target]
 
 
 def slow(path):
@@ -152,12 +184,12 @@ def tikal_each(command, names, result, options, directory):
 
 
 def tikal_extract(names, options, directory):
-    tikal_each("-x", names, "{}.xlf".format, options, directory)
+    tikal_each("-x", names, "{}.xlf".format, options_for(names, options), directory)
 
 
 def tikal_merge(names, options, directory):
     names = [f"{name}.xlf" for name in names]
-    options = [*options, "-oe", "UTF-8"]
+    options = [*options_for(names, options), "-oe", "UTF-8"]
     tikal_each("-m", names, lambda name: merged_name(name[: -len(".xlf")]), options, directory)
 
 
@@ -171,19 +203,26 @@ def content(path, subfilter, option):
     Okapi changes whitespace, comments and tags even around texts it did not change,
     so the files themselves cannot be compared.
     """
-    if format in ("html", "xml") and path.parent.name == "okapi":
+    if format in ("html", "xml", "xliff") and path.parent.name == "okapi":
         # Tikal writes UTF-8, but does not always change what the document says.
-        write(path, re.sub(r"(?i)((?:charset|encoding)=[\"']?)[\w-]+", r"\1utf-8", read(path)))
+        # In XLIFF, a text can be a tag that says it.
+        names, limit = ("encoding", 1) if format == "xliff" else ("charset|encoding", 0)
+        write(path, re.sub(rf"(?i)((?:{names})=[\"']?)[\w-]+", r"\1utf-8", read(path), count=limit))
     output = path.with_suffix(".strings")
     if format == "json":
         option = ["-c", str(subfilter or configs / "okf_json@path.fprm")]
-    result = rust("extract", str(path), "-sl", "en", *option, "-o", str(output), cwd=work)
+    source, target = LANGUAGES[f"{path.name.split('.')[0]}.{format}"]
+    target = ["-tl", target] if format == "xliff" else []
+    result = rust("extract", str(path), "-sl", source, *target, *option, "-o", str(output), cwd=work)
     if result.returncode:
         return None
     text = read(output)
     if format in ("html", "xml") or subfilter:
         # Okapi may add a tag, which takes a number, and removes whitespace.
         text = re.sub(r"\[#\$\w*dp\d+\]|okp:inputEncoding=\"[^\"]*\"|[ \t]+", "", text)
+    if format == "xliff":
+        # Only the port says of a changed segment that it is.
+        text = re.sub(r' state="x-sdl-[^"]*"| okp:inputEncoding="[^"]*"', "", text)
     if subfilter:
         text = re.sub(r"(resname=\"[^\"]*)_\d+\"", r"\1\"", text)
     return text
@@ -225,6 +264,25 @@ def words(xliff, element):
     return sorted(filter(None, result))
 
 
+def without_targets(path):
+    """An XLIFF file without what a merge may change."""
+    text = path.read_bytes()
+    text = re.sub(rb"\s*<(?:[\w.-]+:)?target\b(?:[^>]*/>|.*?</(?:[\w.-]+:)?target\s*>)", b"", text, flags=re.S)
+    return re.sub(rb"""\s*\b(?:conf|target-language)\s*=\s*("[^"]*"|'[^']*')""", b"", text)
+
+
+def targets(xliff, is_joined=False):
+    """The targets of the units in an XLIFF file that a merge reads, without their states. Codes
+    of joined segments can get other numbers, and other elements with them, when a merge writes
+    the text without its segments."""
+    if is_joined:
+        xliff = re.sub(r"<(/?)(?:bpt|ept|it|ph)\b[^>]*>", r"<\1code>", xliff)
+    found = re.findall(r"(<trans-unit[^>]*>)(.*?)</trans-unit>", xliff, flags=re.S)
+    targets = [re.search(TARGET, unit, flags=re.S) for tag, unit in found if 'translate="no"' not in tag]
+    # The numbers of codes that the document does not have as such are only in order.
+    return [target and re.sub(r'id="-?\d{10}"', "", target[2]) for target in targets]
+
+
 class Comparison:
     def __init__(self, config):
         self.title = config.name if config else "default configuration"
@@ -257,7 +315,7 @@ class Comparison:
             # A configuration can name another one as its subfilter.
             shutil.copy(other, self.theirs)
         self.subfilter = config if config and re.search(r"(?m)^(subfilter=|global_)", read(config)) else None
-        self.options = ["-fc", filter_id, "-ie", "UTF-8", "-sl", "en", "-tl", "pl"]
+        self.options = ["-fc", filter_id, "-ie", "UTF-8"]
         self.reading = self.option if FILTER == "okf_openxml" else []
         columns = [".sourceColumns=", ".targetColumns="]
         self.has_pairs = bool(config) and all(key in read(config) for key in columns)
@@ -276,7 +334,8 @@ class Comparison:
         """Runs the port and starts Tikal, which skips files that the port rejects."""
 
         def run(name):
-            return rust("extract", name, "-sl", "en", "-tl", "pl", *self.option, cwd=self.ours)
+            source, target = LANGUAGES[name]
+            return rust("extract", name, "-sl", source, "-tl", target, *self.option, cwd=self.ours)
 
         self.results = list(jobs.map(run, self.names))
         accepted = [r.returncode == 0 for r in self.results]
@@ -352,7 +411,8 @@ class Comparison:
 
         def run(name):
             result = rust("merge", name, f"{name}.xlf", *self.option, cwd=self.ours)
-            same = ["-sl", "en", "-tl", "en", "-o", f"{name}.same.xlf"]
+            same = ["-sl", LANGUAGES[name][0], "-tl", LANGUAGES[name][0 if format != "xliff" else 1]]
+            same += ["-o", f"{name}.same.xlf"]
             rust("extract", name, *same, *self.option, cwd=self.ours)
             same = ["-o", f"{name}.same"]
             rust("merge", name, f"{name}.same.xlf", *same, *self.option, cwd=self.ours)
@@ -367,11 +427,15 @@ class Comparison:
             source = files[self.names.index(name)].name
             unchanged = self.ours / f"{name}.same"
             is_same = unchanged.exists() and unchanged.read_bytes() == (self.ours / name).read_bytes()
-            # With pairs of columns, the texts go into the target columns in any case.
-            if not is_same and not (self.has_pairs and unchanged.exists()):
+            # With pairs of columns, the texts go into the target columns in any case, and an XLIFF
+            # file gets the targets that it does not have.
+            adds_targets = self.has_pairs or format == "xliff"
+            if not is_same and not (adds_targets and unchanged.exists()):
                 self.lines.append(f"  an empty translation changes {source} ({name})")
             if format == "xml" and exist[1]:
                 self.check_xml(name, source)
+            if format == "xliff" and exist[1]:
+                self.check_xliff(name, source)
             if format == "xml" and slow(self.theirs / merged_name(name)).exists():
                 self.count("too slow to merge in Okapi")
             elif FILTER == "okf_openxml":
@@ -403,6 +467,24 @@ class Comparison:
         rust("extract", merged.name, "-sl", "en", *self.option, "-o", output.name, cwd=self.ours)
         found = words(read(output), "source") if output.exists() else []
         if output.exists() and found == words(translated, "target"):
+            self.count("translated by the port")
+        else:
+            self.lines.append(f"  the merged {source} ({name}) says something else")
+
+    def check_xliff(self, name, source):
+        """Whether the port changes nothing but targets, and those as the translation does."""
+        merged = self.ours / merged_name(name)
+        if is_well_formed(self.ours / name) and not is_well_formed(merged):
+            self.count("no longer well-formed")
+            self.lines.append(f"  the merge breaks {source} ({name})")
+        if without_targets(self.ours / name) != without_targets(merged):
+            self.lines.append(f"  the merge changes more than targets in {source} ({name})")
+        languages = ["-sl", LANGUAGES[name][0], "-tl", LANGUAGES[name][1]]
+        output = merged.with_suffix(".again")
+        rust("extract", merged.name, *languages, *self.option, "-o", output.name, cwd=self.ours)
+        is_joined = self.title.endswith("@joined.fprm")
+        again = targets(read(output), is_joined) if output.exists() else None
+        if again == targets(read(self.ours / f"{name}.xlf"), is_joined):
             self.count("translated by the port")
         else:
             self.lines.append(f"  the merged {source} ({name}) says something else")
@@ -444,6 +526,7 @@ for path in sorted(corpus.rglob("*")):
     if path.suffix.lower() in SUFFIXES and path.is_file() and path.stat().st_size:
         unique.setdefault(path.read_bytes(), path)
 files = list(unique.values())
+LANGUAGES = {f"{i:04}.{format}": languages(file) for i, file in enumerate(files)}
 
 BUILD = build_of_okapi()
 chosen = [config for config in [None, *CONFIGS] if re.search(ONLY, config.name if config else "default")]

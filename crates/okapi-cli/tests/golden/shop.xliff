@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of a shop -->
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:tool="urn:example:tool">
+  <file original="shop/cart.properties" source-language="en-US" target-language="pl-PL" datatype="javapropertyresourcebundle" tool-id="t">
+    <header>
+      <note>For the whole file</note>
+      <tool tool-id="t" tool-name="Some tool"/>
+    </header>
+    <body>
+      <trans-unit id="1" resname="cart.title" approved='yes'>
+        <source>Your   cart</source>
+        <target state="translated">Twój koszyk</target>
+        <note from="developer" priority="2">The heading &amp; the tab</note>
+      </trans-unit>
+      <trans-unit id="2" resname="cart.count" maxwidth="40" size-unit="char">
+        <source>There are <x id="1" equiv-text="{0}"/> items for <g id="2" ctype="bold">only <ph id="3">{1}</ph></g>.</source>
+      </trans-unit>
+      <group id="g1" resname="buttons" restype="x-toolbar">
+        <context-group name="where" purpose="location">
+          <context context-type="sourcefile">Cart.java</context>
+          <context context-type="linenumber">12</context>
+        </context-group>
+        <trans-unit id="3" xml:space="preserve">
+          <source>  Pay &lt;now&gt;  </source>
+          <target/>
+        </trans-unit>
+        <trans-unit id="4" translate="no">
+          <source>PayPal</source>
+        </trans-unit>
+        <trans-unit id="5">
+          <source>Press <bpt id="1">&lt;b></bpt>OK<ept id="1">&lt;/b></ept> or <ph id="2">&lt;img alt="<sub>Close</sub>"/></ph>.</source>
+          <target state="needs-translation" tool:own="x">Press <bpt id="1">&lt;b></bpt>OK<ept id="1">&lt;/b></ept> or <ph id="2">&lt;img alt="<sub>Close</sub>"/></ph>.</target>
+          <tool:data><tool:value>7</tool:value></tool:data>
+        </trans-unit>
+      </group>
+      <trans-unit id="6">
+        <source>First one. Second <g id="1">one</g>. Third one.</source>
+        <seg-source><mrk mid="0" mtype="seg">First one.</mrk> <mrk mid="1" mtype="seg">Second <g id="1">one</g>.</mrk> <mrk mid="2" mtype="seg">Third one.</mrk></seg-source>
+        <target><mrk mid="0" mtype="seg">Pierwsze.</mrk> <mrk mid="1" mtype="seg">Second <g id="1">one</g>.</mrk> <mrk mid="2" mtype="seg">Third one.</mrk></target>
+        <alt-trans match-quality="85%" origin="memory">
+          <source>First. Second <g id="1">one</g>.</source>
+          <target>Pierwsze. Drugie <g id="1">jedno</g>.</target>
+        </alt-trans>
+      </trans-unit>
+    </body>
+  </file>
+  <file original="shop\menu.html" source-language="en-US" target-language="pl-PL" datatype="html">
+    <body>
+      <trans-unit id="1">
+        <source><![CDATA[Fish & chips]]> <bx id="1" rid="7"/>today<ex id="2" rid="7"/></source>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

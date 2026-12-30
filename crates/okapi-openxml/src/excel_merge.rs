@@ -126,7 +126,10 @@ impl ExcelFilter {
                 | IssueKind::RepeatedCode(id) = &mut issue.kind
                 {
                     // As in the XLIFF.
-                    *id = id.saturating_add(cell.codes_of_source);
+                    let number: Option<u32> = id.parse().ok();
+                    if let Some(number) = number {
+                        *id = number.saturating_add(cell.codes_of_source).to_string();
+                    }
                 }
             }
             let Some((target, _)) = target else {

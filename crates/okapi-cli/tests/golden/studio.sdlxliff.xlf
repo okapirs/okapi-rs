@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="C:/Texts/letter.docx" source-language="en-US" target-language="pl-PL" datatype="x-sdlfilterframework2" okp:inputEncoding="utf-8">
+<body>
+<trans-unit id="7f0b1c1e-0002" xml:space="preserve">
+<source xml:lang="en-US">Dear reader. This is <bpt id="4">&lt;cf bold="True"></bpt>bold<ept id="4">&lt;/cf></ept>.<ph id="5">&lt;tab/></ph></source>
+<seg-source><mrk mid="1" mtype="seg">Dear reader.</mrk> <mrk mid="2" mtype="seg">This is <bpt id="4">&lt;cf bold="True"></bpt>bold<ept id="4">&lt;/cf></ept>.<ph id="5">&lt;tab/></ph></mrk></seg-source>
+<target xml:lang="pl-PL" state="x-sdl-Draft"><mrk mid="1" mtype="seg">Drogi czytelniku.</mrk> <mrk mid="2" mtype="seg">This is <bpt id="4">&lt;cf bold="True"></bpt>bold<ept id="4">&lt;/cf></ept>.<ph id="5">&lt;tab/></ph></mrk></target>
+</trans-unit>
+<trans-unit id="7f0b1c1e-0003" xml:space="preserve">
+<source xml:lang="en-US">Kind regards</source>
+<seg-source><mrk mid="3" mtype="seg">Kind regards</mrk></seg-source>
+<target xml:lang="pl-PL"><mrk mid="3" mtype="seg">Kind regards</mrk></target>
+</trans-unit>
+</body>
+</file>
+</xliff>

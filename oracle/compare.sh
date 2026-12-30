@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compares this port with the original on every document under a directory.
 #
-#   oracle/compare.sh <okapi checkout> <directory> [json|html|xml|docx|xlsx|pptx]
+#   oracle/compare.sh <okapi checkout> <directory> [json|html|xml|xliff|docx|xlsx|pptx]
 #
 # The checkout must have been built, including a classpath file:
 #   mvn -DskipTests -pl applications/tikal -am install
@@ -15,6 +15,7 @@
 # well-formed XML, so for Office documents the text of each result is compared with the
 # translation. The same is done for XML with the results of the port, which also have to
 # be well-formed if the document was.
+# For XLIFF, they must not change anything but targets, and a file without all of them gets the rest.
 # Work files stay in oracle/.work. With OKAPI_REUSE=1, what Okapi wrote there for the same
 # files is used again, and OKAPI_ONLY=<pattern> chooses configurations by name.
 set -euo pipefail

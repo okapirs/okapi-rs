@@ -1,0 +1,6 @@
+#v1
+useSdlXliffWriter.b=true
+sdlSegConfValue=Translated
+preserveSpaceByDefault.b=true
+skipNoMrkSegSource.b=true
+useTranslationTargetState.b=false

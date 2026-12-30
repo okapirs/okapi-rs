@@ -117,9 +117,9 @@ fn damaged_codes_are_reported() {
     let (output, report) = translate(CODES, r#"{"a": "<b>one<\/b>"}"#, replace(from, to));
     assert_eq!(output, r#"{"a": "<b>jeden<b>!"}"#);
     let expected = [
-        IssueKind::RepeatedCode(1),
-        IssueKind::UnknownCode(9),
-        IssueKind::MissingCode(2),
+        IssueKind::RepeatedCode("1".to_owned()),
+        IssueKind::UnknownCode("9".to_owned()),
+        IssueKind::MissingCode("2".to_owned()),
     ];
     assert_eq!(kinds(report), expected);
 }

@@ -43,12 +43,12 @@ pub enum IssueKind {
     SourceChanged,
     /// The target is empty although the source is not. It is written as empty.
     EmptyTarget,
-    /// The translation lost an inline code.
-    MissingCode(u32),
+    /// The translation lost an inline code, which has this id in the translated file.
+    MissingCode(String),
     /// The translation has an inline code the source does not have.
-    UnknownCode(u32),
+    UnknownCode(String),
     /// The translation repeats an inline code.
-    RepeatedCode(u32),
+    RepeatedCode(String),
     /// The document does not allow the inline codes where the translation has them. An
     /// example is the end of an element that began in another unit, before the end of one
     /// that is inside it. In HTML the codes are written as they are. XML has them in the order
@@ -1081,12 +1081,12 @@ fn restore_codes<'t>(
                 Some(&index) => {
                     uses[index] += 1;
                     if uses[index] == 2 {
-                        report(IssueKind::RepeatedCode(code.id));
+                        report(IssueKind::RepeatedCode(code.id.to_string()));
                     }
                     unit.source.codes[index].borrowed()
                 }
                 None => {
-                    report(IssueKind::UnknownCode(code.id));
+                    report(IssueKind::UnknownCode(code.id.to_string()));
                     code.borrowed()
                 }
             };
@@ -1101,7 +1101,7 @@ fn restore_codes<'t>(
         .zip(&uses)
         .filter(|(_, uses)| **uses == 0)
     {
-        report(IssueKind::MissingCode(code.id));
+        report(IssueKind::MissingCode(code.id.to_string()));
     }
     let text = target.text.as_ref().into();
     let repeats = uses.iter().any(|&uses| uses > 1);

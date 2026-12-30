@@ -1,6 +1,6 @@
 """Times whole runs of Tikal and okapi-rs on many files, from disk to disk.
 
-    batch.py <okapi checkout> <empty directory> [json|html|dita|docx|xlsx|pptx] [files] [kilobytes] [runs]
+    batch.py <okapi checkout> <empty directory> [json|html|dita|xliff|docx|xlsx|pptx] [files] [kilobytes] [runs]
 
 See compare.sh for how to build the checkout. Tikal gets all files at once, which is
 the best case for it. Every target gets one more character before the merge, so that

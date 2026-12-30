@@ -281,7 +281,7 @@ pub(crate) fn split_joined<'t>(
         match is_own {
             true => code.id -= last,
             // The formatting of the source is not in this cell.
-            false => issue(IssueKind::UnknownCode(code.id)),
+            false => issue(IssueKind::UnknownCode(code.id.to_string())),
         }
         is_own
     });

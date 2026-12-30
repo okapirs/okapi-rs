@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:okp="okapi-framework:xliff-extensions" xmlns:its="http://www.w3.org/2005/11/its" xmlns:itsxlf="http://www.w3.org/ns/its-xliff/" its:version="2.0">
+<file original="shop/cart.properties" source-language="en-US" target-language="pl-PL" datatype="x-javapropertyresourcebundle" okp:inputEncoding="utf-8">
+<body>
+<trans-unit id="1" resname="cart.title" approved="yes">
+<source xml:lang="en-US">Your cart</source>
+<target xml:lang="pl-PL" state="translated">Twój koszyk</target>
+<note from="developer" priority="2">The heading &amp; the tab</note>
+</trans-unit>
+<trans-unit id="2" resname="cart.count" maxwidth="40" size-unit="char">
+<source xml:lang="en-US">There are <ph id="1"></ph> items for <bpt id="2"></bpt>only <ph id="3">{1}</ph><ept id="2"></ept>.</source>
+<target xml:lang="pl-PL">There are <ph id="1"></ph> items for <bpt id="2"></bpt>only <ph id="3">{1}</ph><ept id="2"></ept>.</target>
+</trans-unit>
+<group id="g1" resname="buttons" restype="x-toolbar">
+<context-group name="where" purpose="location">
+          <context context-type="sourcefile">Cart.java</context>
+          <context context-type="linenumber">12</context>
+        </context-group>
+<trans-unit id="3" xml:space="preserve">
+<source xml:lang="en-US">  Pay &lt;now>  </source>
+<target xml:lang="pl-PL">  Pay &lt;now>  </target>
+</trans-unit>
+<trans-unit id="4" translate="no">
+<source xml:lang="en-US">PayPal</source>
+<target xml:lang="pl-PL">PayPal</target>
+</trans-unit>
+<trans-unit id="5">
+<source xml:lang="en-US">Press <bpt id="1">&lt;b></bpt>OK<ept id="1">&lt;/b></ept> or <ph id="2">&lt;img alt="</ph>Close<ph id="2147483646">"/></ph>.</source>
+<target xml:lang="pl-PL" state="needs-translation">Press <bpt id="1">&lt;b></bpt>OK<ept id="1">&lt;/b></ept> or <ph id="2">&lt;img alt="</ph>Close<ph id="2147483645">"/></ph>.</target>
+</trans-unit>
+</group>
+<trans-unit id="6">
+<source xml:lang="en-US">First one. Second <bpt id="1"></bpt>one<ept id="1"></ept>. Third one.</source>
+<seg-source><mrk mid="0" mtype="seg">First one.</mrk> <mrk mid="1" mtype="seg">Second <bpt id="1"></bpt>one<ept id="1"></ept>.</mrk> <mrk mid="2" mtype="seg">Third one.</mrk></seg-source>
+<target xml:lang="pl-PL"><mrk mid="0" mtype="seg">Pierwsze.</mrk> <mrk mid="1" mtype="seg">Second <bpt id="1"></bpt>one<ept id="1"></ept>.</mrk> <mrk mid="2" mtype="seg">Third one.</mrk></target>
+<alt-trans match-quality="85" origin="memory" okp:matchType="FUZZY"><source xml:lang="en-US">First. Second <bpt id="1"></bpt>one<ept id="1"></ept>.</source>
+<target xml:lang="pl-PL">Pierwsze. Drugie <bpt id="1"></bpt>jedno<ept id="1"></ept>.</target>
+</alt-trans>
+</trans-unit>
+</body>
+</file>
+<file original="shop/menu.html" source-language="en-US" target-language="pl-PL" datatype="html" okp:inputEncoding="utf-8">
+<body>
+<trans-unit id="1">
+<source xml:lang="en-US">Fish &amp; chips <bpt id="1"></bpt>today<ept id="1"></ept></source>
+<target xml:lang="pl-PL">Fish &amp; chips <bpt id="1"></bpt>today<ept id="1"></ept></target>
+</trans-unit>
+</body>
+</file>
+</xliff>

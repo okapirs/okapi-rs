@@ -456,7 +456,10 @@ fn rules_do_not_change_the_numbers_of_a_translation() {
     }
     let (_, report) = filter.merge(&package, &translations).unwrap();
     let kinds: Vec<_> = report.issues.into_iter().map(|issue| issue.kind).collect();
-    let of_unit = [IssueKind::UnknownCode(9), IssueKind::MissingCode(3)];
+    let of_unit = [
+        IssueKind::UnknownCode("9".to_owned()),
+        IssueKind::MissingCode("3".to_owned()),
+    ];
     assert_eq!(kinds, [of_unit.clone(), of_unit].concat());
 }
 

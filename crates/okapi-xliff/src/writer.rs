@@ -36,10 +36,10 @@ pub fn extract(
 ///
 /// In debug builds, the methods panic if it was not.
 pub struct Writer {
-    output: String,
+    pub(crate) output: String,
     source_start: String,
     target_start: Option<String>,
-    in_file: bool,
+    open_files: usize,
 }
 
 const START: &str = concat!(
@@ -68,14 +68,19 @@ impl Writer {
             output,
             source_start: String::new(),
             target_start: None,
-            in_file: false,
+            open_files: 0,
         }
     }
 
     /// Goes on with another document, or another part of one.
     pub fn start_file(&mut self, options: Options<'_>) {
         self.end_file();
-        self.in_file = true;
+        self.begin_file(options);
+    }
+
+    /// Starts a file, in another one if that has not ended.
+    pub(crate) fn begin_file(&mut self, options: Options<'_>) {
+        self.open_files += 1;
         let output = &mut self.output;
         output.push_str("<file");
         attribute(output, "original", options.original);
@@ -84,8 +89,9 @@ impl Writer {
             attribute(output, "target-language", language);
         }
         let data_type = match options.mime_type {
-            "text/html" => "html",
-            "text/xml" => "xml",
+            "text/html" | "html" => "html",
+            "text/xml" | "xml" => "xml",
+            other if other.starts_with("x-") => other,
             other => &format!("x-{other}"),
         };
         attribute(output, "datatype", data_type);
@@ -110,8 +116,9 @@ impl Writer {
         debug_assert!(!self.source_start.is_empty(), "start_file comes first");
     }
 
-    fn end_file(&mut self) {
-        if std::mem::take(&mut self.in_file) {
+    pub(crate) fn end_file(&mut self) {
+        if self.open_files > 0 {
+            self.open_files -= 1;
             self.output.push_str("</body>\n</file>\n");
         }
     }
@@ -261,7 +268,7 @@ fn context_group(output: &mut String, name: Option<&str>, context: &[(String, St
 }
 
 /// Types XLIFF does not define need an `x-` prefix.
-fn context_type(name: &str) -> String {
+pub(crate) fn context_type(name: &str) -> String {
     let standard = [
         "database",
         "element",
@@ -368,7 +375,7 @@ const RESOURCE_TYPES: &[&str] = &[
 ];
 
 /// Writes the attribute for the type of a unit.
-fn resource_type(output: &mut String, unit_type: &str) {
+pub(crate) fn resource_type(output: &mut String, unit_type: &str) {
     let known = unit_type.starts_with("x-") || RESOURCE_TYPES.binary_search(&unit_type).is_ok();
     output.push_str(match known {
         true => " restype=\"",
@@ -411,7 +418,7 @@ fn identifier(output: &mut String, id: &dyn Display) {
     output.push('"');
 }
 
-fn attribute(output: &mut String, name: &str, value: &str) {
+pub(crate) fn attribute(output: &mut String, name: &str, value: &str) {
     output.push(' ');
     output.push_str(name);
     output.push_str("=\"");
@@ -420,7 +427,7 @@ fn attribute(output: &mut String, name: &str, value: &str) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Escape {
+pub(crate) enum Escape {
     Content,
     /// The data of a code, where every line end becomes a line feed.
     Code,
@@ -448,7 +455,7 @@ const SUSPECT: [bool; 256] = {
     table
 };
 
-fn escape(output: &mut String, text: &str, mode: Escape) {
+pub(crate) fn escape(output: &mut String, text: &str, mode: Escape) {
     let bytes = text.as_bytes();
     let context = matches!(mode, Escape::Context | Escape::ContextType);
     let mut copied = 0;

@@ -209,7 +209,7 @@ fn a_paragraph_that_ends_in_a_text_box_keeps_what_leads_there() {
     assert_eq!(merged.issues, []);
     let merged = merge_to("pl", &file, &["xyz"]);
     assert_eq!(merged.body(), body(&text("xyz"), "<w:r></w:r>", ""));
-    let missing = [1, 2].map(IssueKind::MissingCode);
+    let missing = [1, 2].map(|id| IssueKind::MissingCode(id.to_string()));
     assert_eq!(merged.issues[..2], missing);
     assert_eq!(merged.issues[2..], [IssueKind::MisplacedCodes]);
 }
@@ -545,7 +545,10 @@ fn the_end_of_a_field_from_before_stays() {
     let merged = merge_to("pl", &document(&body, "", ""), &["xy"]);
     let expected = body.replace("a</w:t></w:r><w:r>", "xy</w:t>");
     assert_eq!(merged.body(), expected.replace(&run("", "b"), ""));
-    let issues = [IssueKind::MissingCode(1), IssueKind::MisplacedCodes];
+    let issues = [
+        IssueKind::MissingCode("1".to_owned()),
+        IssueKind::MisplacedCodes,
+    ];
     assert_eq!(merged.issues, issues);
 }
 
@@ -622,7 +625,10 @@ fn both_ends_of_a_pair_are_one_issue() {
     let bold = |text: &str| run("<w:b/>", text);
     let body = paragraph(&[run("", "a"), bold("b"), run("", "c"), bold("d")]);
     let merged = merge_to("pl", &document(&body, "", ""), &["x[2]y[/2][2]z[/2]"]);
-    let expected = [IssueKind::RepeatedCode(2), IssueKind::MissingCode(1)];
+    let expected = [
+        IssueKind::RepeatedCode("2".to_owned()),
+        IssueKind::MissingCode("1".to_owned()),
+    ];
     assert_eq!(merged.issues, expected);
 }
 
@@ -635,7 +641,7 @@ fn a_field_can_go() {
     // Its result goes on in the next paragraph.
     let body = format!("{one}{}</w:p><w:p>{}{last}", run("", "b"), run("", "e"));
     let merged = merge_to("pl", &document(&body, "", ""), &["x[4]y[/4]"]);
-    let missing = [1, 2, 3].map(IssueKind::MissingCode);
+    let missing = [1, 2, 3].map(|id| IssueKind::MissingCode(id.to_string()));
     assert_eq!(merged.issues, missing);
     assert!(!merged.body().contains("fldChar"));
 }
