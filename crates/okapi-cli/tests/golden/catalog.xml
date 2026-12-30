@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<catalog xml:lang="en">
+<section id="new">
+<title>What is &lt;em&gt;new&lt;/em&gt;</title>
+<p title="A &lt;b&gt;lamp&lt;/b&gt;">For your desk: 5 &amp;lt; 6 W, <b class="x">two</b> colours<image alt="A lamp" src="lamp.png"/>.</p>
+<li name="oak"><![CDATA[<p title="Oak &amp; iron">Made by <b>hand</b>.</p><p>Lasts longer.</p>]]></li>
+<li>Before <![CDATA[<i>inside</i>]]> after</li>
+</section>
+<p>A list: <section><p>with a &lt;br/&gt; part</p></section> and its end.</p>
+<note><![CDATA[Plain & simple]]></note>
+<shape>Not <![CDATA[<p>this</p>]]></shape>
+</catalog>

@@ -1,0 +1,40 @@
+# Groups, identifiers, whitespace rules and the options that are off by default.
+preserve_whitespace: false
+inlineCdata: true
+referenceCodeDisplayText: true
+quoteModeDefined: true
+quoteMode: 3
+escapeGT: true
+escapeNbsp: true
+useCodeFinder: true
+codeFinderRules: "#v1\ncount.i=2\nrule0=\\{\\d+\\}\nrule1=\\bVAR\\d\\b\nsample=\nuseAllRulesWhenTesting.b=true"
+
+attributes:
+  id: {ruleTypes: [ATTRIBUTE_ID], onlyTheseElements: [p, section, li, b]}
+  title: {ruleTypes: [ATTRIBUTE_TRANS], allElementsExcept: [i]}
+  'xml:.*': {ruleTypes: [ATTRIBUTE_WRITABLE]}
+  'xml:space':
+    ruleTypes: [ATTRIBUTE_PRESERVE_WHITESPACE]
+    preserve: ['xml:space', EQUALS, preserve]
+    default: ['xml:space', EQUALS, default]
+
+elements:
+  section: {ruleTypes: [GROUP], elementType: division}
+  ul: {ruleTypes: [GROUP], idAttributes: [class]}
+  table: {ruleTypes: [GROUP], translatableAttributes: [summary]}
+  p: {ruleTypes: [TEXTUNIT], elementType: paragraph}
+  li: {ruleTypes: [TEXTUNIT], translatableAttributes: [value], idAttributes: [name]}
+  entry: {ruleTypes: [TEXTUNIT], conditions: [class, NOT_EQUALS, [a, 'yes']]}
+  title: {ruleTypes: [TEXTUNIT]}
+  pre: {ruleTypes: [TEXTUNIT, PRESERVE_WHITESPACE]}
+  codeph: {ruleTypes: [INLINE, PRESERVE_WHITESPACE]}
+  b: {ruleTypes: [INLINE], elementType: bold}
+  i: {ruleTypes: [INLINE]}
+  xref: {ruleTypes: [INLINE], writableLocalizableAttributes: [href], translatableAttributes: {alt: [href, MATCHES, '.*dita.*']}}
+  image: {ruleTypes: [INLINE], translatableAttributes: [alt]}
+  ph: {ruleTypes: [INLINE]}
+  term: {ruleTypes: [INLINE_EXCLUDED], conditions: [class, EQUALS, a]}
+  keyword: {ruleTypes: [INLINE_EXCLUDED]}
+  '.*': {ruleTypes: [EXCLUDE], conditions: [translate, EQUALS, 'no']}
+  '.+': {ruleTypes: [INCLUDE], conditions: [translate, EQUALS, 'yes']}
+  shape: {ruleTypes: [EXCLUDE]}

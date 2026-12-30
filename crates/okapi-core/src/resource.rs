@@ -21,21 +21,31 @@ enum Identifier {
 /// begin with this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Section {
-    group: Option<u32>,
+    parent: SectionParent,
     number: u32,
 }
 
+/// What a [`Section`] belongs to in the outer document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SectionParent {
+    Document,
+    /// The group with this number.
+    Group(u32),
+    /// The text unit with this number.
+    TextUnit(u32),
+}
+
 impl Section {
-    /// The section in the group with the number `group`, if it is in one. `number`
-    /// counts the sections of the whole outer document.
-    pub const fn new(group: Option<u32>, number: u32) -> Self {
-        Self { group, number }
+    /// `number` counts the sections of the whole outer document.
+    pub const fn new(parent: SectionParent, number: u32) -> Self {
+        Self { parent, number }
     }
 
     fn write_parent(self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.group {
-            Some(group) => write!(f, "sg{group}"),
-            None => f.write_str("sd1"),
+        match self.parent {
+            SectionParent::Document => f.write_str("sd1"),
+            SectionParent::Group(group) => write!(f, "sg{group}"),
+            SectionParent::TextUnit(unit) => write!(f, "tu{unit}"),
         }
     }
 }
@@ -262,6 +272,22 @@ pub enum Place {
     Verbatim,
 }
 
+/// Where a translation can have the codes of a unit. If one has them elsewhere, a merge
+/// writes all of them after the text, as they are in the source, except for the first of
+/// [`TextUnit::outer_codes`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CodeOrder {
+    /// Anywhere.
+    #[default]
+    Free,
+    /// Where elements still contain each other. A tag whose partner is not in the text can
+    /// neither go nor pass another one.
+    Nested,
+    /// Only where the source has them, for a reason that they do not show. An example is an
+    /// element that begins in the text and ends in one of the [`TextUnit::foreign`] parts.
+    Fixed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextUnit<'a> {
     pub id: ResourceId,
@@ -274,8 +300,14 @@ pub struct TextUnit<'a> {
     /// Where the encoded source text sits in the input.
     pub span: Range<usize>,
     /// Parts of `span`, in order, that belong neither to the text nor to a code.
-    /// When the text is replaced they follow it.
+    /// When the text is replaced, each stays between the same codes, after the text there. If
+    /// the translation has other codes, all follow it.
     pub foreign: Vec<Range<usize>>,
+    pub code_order: CodeOrder,
+    /// How many codes at the start and at the end of the source are not inside the root
+    /// element of the document, which can itself be a code. There is only whitespace around
+    /// them, and a translation has to have them in the same places.
+    pub outer_codes: (usize, usize),
     pub place: Place,
     /// Whether whitespace is part of the text rather than of the layout.
     pub preserve_whitespace: bool,
@@ -293,6 +325,8 @@ impl<'a> TextUnit<'a> {
             target: None,
             span,
             foreign: Vec::new(),
+            code_order: CodeOrder::Free,
+            outer_codes: (0, 0),
             place: Place::Content,
             preserve_whitespace: true,
             meta: None,
@@ -331,11 +365,41 @@ impl Group<'_> {
 pub struct Subdocument<'a> {
     pub section: Section,
     pub name: Cow<'a, str>,
-    /// Where it sits in the outer document.
-    pub span: Range<usize>,
+    pub site: Site,
     /// Its content without the escapes of the outer document. The spans of its units
     /// are places in here.
     pub content: Cow<'a, str>,
+}
+
+/// Where a [`Subdocument`] sits in the outer document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Site {
+    pub place: Place,
+    pub span: Range<usize>,
+    /// Parts of `span` that do not belong to it, in order.
+    pub foreign: Vec<Foreign>,
+    /// Whether an element begins in the document and ends in one of these parts, or the other
+    /// way round.
+    pub is_tied: bool,
+}
+
+impl Site {
+    pub const fn new(place: Place, span: Range<usize>) -> Self {
+        Self {
+            place,
+            span,
+            foreign: Vec::new(),
+            is_tied: false,
+        }
+    }
+}
+
+/// A part of the outer document in the middle of a [`Subdocument`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Foreign {
+    pub span: Range<usize>,
+    /// What stands for it in [`Subdocument::content`]. Can be empty.
+    pub marker: String,
 }
 
 impl Subdocument<'_> {

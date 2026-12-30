@@ -7,7 +7,7 @@
 //!   drops the spaces around paragraphs, quotes attributes and adds a `<meta>` tag;
 //! - text with something untranslatable in the middle keeps its place. What is inside a
 //!   translated text without being part of it, neither as text nor as a code, goes after
-//!   it: a block if the configuration has `assumeWellformed`, a CDATA section if it does
+//!   it, or before the next code: a block if the configuration has `assumeWellformed`, a CDATA section if it does
 //!   not have `inlineCdata`, and a declaration such as `<!ENTITY>`;
 //! - characters that XML cannot carry become inline codes;
 //! - a numeric reference without a semicolon counts at the end of the document too;
@@ -17,21 +17,28 @@
 //!   do not end in a crash.
 //!
 //! It can be a subfilter of another filter, but has none of its own.
+//!
+//! [`XmlStreamFilter`] is Okapi's `okf_xmlstream`, which reads XML by the same steps.
 
+mod balance;
 mod builder;
 mod config;
 mod elements;
+mod embed;
 mod encode;
 mod entities;
 mod extract;
+mod names;
 mod parser;
 mod reference;
 mod rules;
 mod tag;
 mod text;
+mod xml;
 mod yaml;
 
-pub use config::Config;
+pub use config::{Config, XmlConfig};
+pub use xml::{Subfilter, XmlStreamFilter};
 
 use okapi_core::{Escaper, Event, Filter, FilterError, Output, Section, TextFragment, TextUnit};
 
@@ -73,8 +80,7 @@ impl Filter for HtmlFilter {
         input: &'a str,
         sink: &mut dyn FnMut(Event<'a>),
     ) -> Result<(), FilterError> {
-        extract::extract(&self.config, None, input, sink);
-        Ok(())
+        extract::extract(&self.config, Default::default(), None, input, sink)
     }
 
     fn extract_section<'a>(
@@ -83,8 +89,7 @@ impl Filter for HtmlFilter {
         input: &'a str,
         sink: &mut dyn FnMut(Event<'a>),
     ) -> Result<(), FilterError> {
-        extract::extract(&self.config, Some(section), input, sink);
-        Ok(())
+        extract::extract(&self.config, Default::default(), Some(section), input, sink)
     }
 
     fn encode(
@@ -104,8 +109,9 @@ impl Filter for HtmlFilter {
 
 /// The encoding a document says it has, in an XML declaration or a `<meta>` tag near
 /// its start.
-fn declared_encoding(document: &[u8]) -> Option<String> {
+pub(crate) fn declared_encoding(document: &[u8]) -> Option<String> {
     const HEADER: usize = 8192;
+    let document = document.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(document);
     let header = String::from_utf8_lossy(&document[..document.len().min(HEADER)]);
     let mut parser = Parser::new(&header);
     while let Some(token) = parser.next() {

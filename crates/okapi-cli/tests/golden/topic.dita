@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="replace" xml:lang="en">
+<title>Replacing the <keyword>filter</keyword></title>
+<shortdesc>Do this every six months &amp; after each <b>storm</b>.</shortdesc>
+<prolog><metadata><othermeta name="audience" content="Service staff"/></metadata></prolog>
+<taskbody>
+<prereq>
+  <p>You need a new filter &#8212; see <xref href="parts.dita#parts/filter">the list of parts</xref>.</p>
+</prereq>
+<steps>
+<step id="off"><cmd>Turn the <uicontrol>Main switch</uicontrol> off.</cmd>
+  <info><note type="other" othertype="Hot surface">Wait <ph translate="no">10&#160;min</ph> before you go on.</note></info></step>
+<step><cmd>Open the cover<?rev 2.1?> with <menucascade><uicontrol>Service</uicontrol><uicontrol>Open</uicontrol></menucascade>.</cmd>
+  <stepxmp><codeblock>open --cover
+  wait 5</codeblock></stepxmp></step>
+<step><cmd>Take the filter out.</cmd><info><image href="out.png" placement="break"><alt>A hand with the old filter</alt></image></info></step>
+</steps>
+<result translate="no">OK</result>
+<postreq>Order it at <xref href="https://example.com/?a=1&amp;b=2" scope="external"/> or <!-- check --> ask.
+<draft-comment>Which address?</draft-comment></postreq>
+</taskbody>
+</task>

@@ -1,0 +1,20 @@
+# HTML in CDATA sections, inside groups and texts.
+preserve_whitespace: false
+global_cdata_subfilter: okf_html
+
+attributes:
+  id: {ruleTypes: [ATTRIBUTE_ID]}
+  'xml:lang': {ruleTypes: [ATTRIBUTE_WRITABLE]}
+  title: {ruleTypes: [ATTRIBUTE_TRANS]}
+
+elements:
+  section: {ruleTypes: [GROUP]}
+  ul: {ruleTypes: [GROUP], idAttributes: [class]}
+  p: {ruleTypes: [TEXTUNIT]}
+  li: {ruleTypes: [TEXTUNIT], translatableAttributes: [value]}
+  value: {ruleTypes: [TEXTUNIT]}
+  title: {ruleTypes: [TEXTUNIT]}
+  b: {ruleTypes: [INLINE]}
+  i: {ruleTypes: [INLINE]}
+  image: {ruleTypes: [INLINE], translatableAttributes: [alt]}
+  shape: {ruleTypes: [EXCLUDE]}

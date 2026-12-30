@@ -20,7 +20,7 @@ which is in the public domain (CC0).
   USE OR PERFORMANCE OF THIS SOFTWARE.
 
 The files in crates/okapi-html/config are copies of Okapi's default configurations
-for HTML.
+for HTML and for XML streams.
 
 The HTML filter reproduces the behaviour of the Jericho HTML Parser
 (http://jericho.htmlparser.net/), Copyright (C) Martin Jericho, which Okapi uses and

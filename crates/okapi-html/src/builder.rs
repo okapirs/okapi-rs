@@ -8,11 +8,12 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use okapi_core::{
-    Code, CodeFinder, CodeKind, Event, Group, Place, Property, PropertyKind, ResourceId, Section,
-    TextUnit,
+    Code, CodeFinder, CodeKind, CodeOrder, Event, Filter, FilterError, Foreign, Group, Place,
+    Property, PropertyKind, ResourceId, Section, SectionParent, Site, Subdocument, TextUnit,
+    extract_subdocument,
 };
 
-use crate::text::Draft;
+use crate::text::{Draft, PROTECTED_TYPE, Tags};
 
 pub struct Builder<'f, 'a> {
     input: &'a str,
@@ -23,6 +24,8 @@ pub struct Builder<'f, 'a> {
     units: u32,
     parts: u32,
     groups: u32,
+    /// Documents inside this one.
+    sections: u32,
     open: Vec<Open<'a>>,
     /// Where in `open` the outermost unit with a name is.
     named: Option<usize>,
@@ -34,34 +37,55 @@ pub struct Builder<'f, 'a> {
     part_is_named: bool,
     /// The end of the tag or text that is being processed.
     pub position: usize,
+    /// Kept only if no element can lack a tag.
+    pub tags: Option<Tags<'a>>,
     /// Drafts to use again.
     spare: Vec<Draft<'a>>,
 }
 
 enum Open<'a> {
     Unit(OpenUnit<'a>),
-    /// A group. Inside a unit it is one of the unit's codes.
     Group {
+        number: u32,
+        name: Option<Cow<'a, str>>,
+        /// Inside a unit, the group is one of the unit's codes.
         code: Option<usize>,
     },
 }
 
 struct OpenUnit<'a> {
-    id: ResourceId,
+    number: u32,
     name: Option<Cow<'a, str>>,
     unit_type: Option<Cow<'a, str>>,
     preserve_whitespace: bool,
     place: Place,
-    /// Whether the unit began with a tag of its own.
+    /// Whether the unit began with a tag.
     has_tag: bool,
+    /// Units inside this one.
+    nested: u32,
     /// Where the content begins.
     start: usize,
     draft: Draft<'a>,
 }
 
+impl OpenUnit<'_> {
+    /// Whether something other than text belongs to the unit.
+    fn has_skeleton(&self) -> bool {
+        self.has_tag || self.nested > 0
+    }
+}
+
 struct Protected<'a> {
     data: Cow<'a, str>,
     span: Range<usize>,
+}
+
+/// The text of a unit that turned out to be a document of its own.
+pub struct UnitText<'a> {
+    pub parent: SectionParent,
+    /// The name of the unit, or else its type.
+    pub name: Option<Cow<'a, str>>,
+    pub site: Site,
 }
 
 /// An attribute that is a text unit of its own.
@@ -87,12 +111,14 @@ impl<'f, 'a> Builder<'f, 'a> {
             units: 0,
             parts: 0,
             groups: 0,
+            sections: 0,
             open: Vec::new(),
             named: None,
             protected: None,
             in_part: false,
             part_is_named: false,
             position: 0,
+            tags: None,
             spare: Vec::new(),
         }
     }
@@ -125,17 +151,21 @@ impl<'f, 'a> Builder<'f, 'a> {
     /// `start` is where its content begins.
     pub fn start_unit(&mut self, has_tag: bool, start: usize, preserve_whitespace: bool) {
         self.end_part();
-        let id = self.next_unit();
-        if matches!(self.open.last(), Some(Open::Unit(parent)) if parent.draft.is_empty()) {
-            self.discard_unit();
+        self.units += 1;
+        let number = self.units;
+        match self.open.last_mut() {
+            Some(Open::Unit(parent)) if parent.draft.is_empty() => self.discard_unit(),
+            Some(Open::Unit(parent)) => parent.nested += 1,
+            _ => {}
         }
         self.open.push(Open::Unit(OpenUnit {
-            id,
+            number,
             name: None,
             unit_type: None,
             preserve_whitespace,
             place: Place::Content,
             has_tag,
+            nested: 0,
             start,
             draft: self.spare.pop().unwrap_or_default(),
         }));
@@ -179,14 +209,15 @@ impl<'f, 'a> Builder<'f, 'a> {
         }
     }
 
-    /// Drops a unit without content. Its tag becomes a document part.
+    /// Drops a unit without content. What it began with becomes a document part.
     pub fn discard_unit(&mut self) {
         let Some(Open::Unit(mut unit)) = self.open.pop() else {
             return;
         };
         unit.draft.clear();
         self.spare.push(unit.draft);
-        if unit.has_tag {
+        // Okapi takes the last thing that is not text for the place of the text.
+        if unit.has_tag || unit.nested > 1 {
             self.add_to_part();
             self.end_part();
         }
@@ -201,18 +232,31 @@ impl<'f, 'a> Builder<'f, 'a> {
         let Some(Open::Unit(mut unit)) = self.open.pop() else {
             return;
         };
+        let tags = self.tags.as_ref();
+        let ties = tags.map(|tags| unit.draft.ties(tags));
         let text = unit
             .draft
             .finish(self.input, unit.preserve_whitespace, self.code_finder);
         self.spare.push(unit.draft);
+        let codes = &text.source.codes;
+        let is_alone = |code: &Code<'_>| code.kind != CodeKind::Placeholder && !code.paired;
+        let code_order = match ties {
+            Some(ties) if ties.bind(codes) => CodeOrder::Fixed,
+            Some(_) => CodeOrder::Nested,
+            None if !text.foreign.is_empty() && codes.iter().any(is_alone) => CodeOrder::Fixed,
+            None => CodeOrder::Free,
+        };
+        let outer_codes = tags.map_or((0, 0), |tags| tags.outer_codes(&text.source));
         (self.sink)(Event::TextUnit(TextUnit {
-            id: unit.id,
+            id: ResourceId::text_unit(unit.number).within(self.section),
             name: unit.name,
             unit_type: unit.unit_type,
             source: text.source,
             target: None,
             span: text.span.unwrap_or(unit.start..unit.start),
             foreign: text.foreign,
+            code_order,
+            outer_codes,
             place: unit.place,
             preserve_whitespace: unit.preserve_whitespace,
             meta: None,
@@ -233,6 +277,11 @@ impl<'f, 'a> Builder<'f, 'a> {
             target: None,
             span: attribute.value,
             foreign: Vec::new(),
+            code_order: match self.tags {
+                Some(_) => CodeOrder::Nested,
+                None => CodeOrder::Free,
+            },
+            outer_codes: (0, 0),
             place: match attribute.quoted {
                 true => Place::Quoted,
                 false => Place::Unquoted,
@@ -277,6 +326,14 @@ impl<'f, 'a> Builder<'f, 'a> {
         }
     }
 
+    /// Notes what stands for an attribute of the unit's next code, if a subfilter reads
+    /// the unit.
+    pub fn mark(&mut self, span: Range<usize>, marker: String) {
+        if let Some(unit) = self.unit() {
+            unit.draft.mark(Foreign { span, marker });
+        }
+    }
+
     /// Adds to the code for an inline element that is not to be translated.
     pub fn protect(&mut self, span: Range<usize>, shown: Cow<'a, str>) {
         let Some(protected) = &mut self.protected else {
@@ -314,7 +371,7 @@ impl<'f, 'a> Builder<'f, 'a> {
         if let Some(Protected { data, span }) = self.protected.take() {
             self.code(
                 CodeKind::Placeholder,
-                Cow::Borrowed("inline excluded"),
+                Cow::Borrowed(PROTECTED_TYPE),
                 data,
                 span,
             );
@@ -330,6 +387,7 @@ impl<'f, 'a> Builder<'f, 'a> {
         id: ResourceId,
         span: Range<usize>,
     ) {
+        let number = self.groups;
         let mut code = None;
         if let Some(Open::Unit(unit)) = self.open.last_mut() {
             code = Some(unit.draft.push_code(Code {
@@ -339,10 +397,10 @@ impl<'f, 'a> Builder<'f, 'a> {
         }
         (self.sink)(Event::StartGroup(Group {
             id,
-            name,
+            name: name.clone(),
             meta: None,
         }));
-        self.open.push(Open::Group { code });
+        self.open.push(Open::Group { number, name, code });
     }
 
     pub fn next_group(&mut self) -> ResourceId {
@@ -352,7 +410,7 @@ impl<'f, 'a> Builder<'f, 'a> {
     }
 
     pub fn end_group(&mut self) {
-        let Some(Open::Group { code }) = self.open.pop() else {
+        let Some(Open::Group { code, .. }) = self.open.pop() else {
             return;
         };
         // What came last becomes part of the group's end.
@@ -362,6 +420,63 @@ impl<'f, 'a> Builder<'f, 'a> {
             unit.draft.extend_code(code, end);
         }
         (self.sink)(Event::EndGroup);
+    }
+
+    // Documents inside this one
+
+    /// What a document at this place belongs to, and the name of that.
+    pub fn parent(&self) -> (SectionParent, Option<Cow<'a, str>>) {
+        match self.open.last() {
+            Some(Open::Unit(unit)) if unit.has_skeleton() => {
+                (SectionParent::TextUnit(unit.number), unit.name.clone())
+            }
+            Some(Open::Group { number, name, .. }) => (SectionParent::Group(*number), name.clone()),
+            _ => (SectionParent::Document, None),
+        }
+    }
+
+    /// Drops the current unit and returns where its text is.
+    pub fn take_unit(&mut self) -> Option<UnitText<'a>> {
+        let Some(Open::Unit(unit)) = self.open.last_mut() else {
+            return None;
+        };
+        let name = unit.name.take().filter(|_| unit.has_skeleton());
+        let tags = self.tags.as_ref();
+        let ties = tags.map(|tags| unit.draft.ties(tags));
+        let is_tied = ties.is_some_and(|ties| ties.to_foreign || ties.has_half);
+        let text = UnitText {
+            parent: SectionParent::TextUnit(unit.number),
+            name: name.or(unit.unit_type.take()),
+            site: match unit.draft.span() {
+                Some((span, foreign)) => Site {
+                    place: unit.place,
+                    span,
+                    foreign,
+                    is_tied,
+                },
+                None => Site::new(unit.place, unit.start..unit.start),
+            },
+        };
+        self.discard_unit();
+        Some(text)
+    }
+
+    pub fn subdocument(
+        &mut self,
+        filter: &dyn Filter,
+        (parent, name): (SectionParent, Option<Cow<'a, str>>),
+        site: Site,
+        content: Cow<'a, str>,
+    ) -> Result<(), FilterError> {
+        self.sections += 1;
+        let document = Subdocument {
+            section: Section::new(parent, self.sections),
+            // Without a name it gets the identifier of the outer document.
+            name: name.unwrap_or("sd1".into()),
+            site,
+            content,
+        };
+        extract_subdocument(filter, document, self.sink)
     }
 
     // Document parts
@@ -415,7 +530,7 @@ impl<'f, 'a> Builder<'f, 'a> {
         for open in &mut self.open {
             match open {
                 Open::Unit(open) => unit = Some(&mut open.draft),
-                Open::Group { code } => {
+                Open::Group { code, .. } => {
                     if let (Some(code), Some(draft)) = (code.take(), unit.take()) {
                         draft.extend_code_to_next(code);
                     }

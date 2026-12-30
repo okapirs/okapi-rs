@@ -6,31 +6,41 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 
-use okapi_core::{CodeKind, Event, Place, PropertyKind, ResourceId, Section};
+use okapi_core::{
+    CodeKind, Event, Filter, FilterError, Place, PropertyKind, ResourceId, Section, SectionParent,
+    Site,
+};
 
 use crate::builder::{AttributeUnit, Builder};
-use crate::config::{AttributeAction, AttributeRule, Condition, Config, ElementRule};
-use crate::elements;
+use crate::config::{AttributeAction, AttributeRule, Condition, Config, Dialect, ElementRule};
 use crate::parser::{Attribute, Parser, Tag, TagKind, Token, is_whitespace};
 use crate::rules::{Kinds, Rule, RuleKind, State};
 use crate::tag::{Shown, ShownAttribute, StartTag, decode};
+use crate::text::Tags;
+use crate::{elements, embed};
 
 const XHTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
+/// The filters for documents inside this one, if there are any.
+#[derive(Clone, Copy, Default)]
+pub struct Subfilters<'f> {
+    pub cdata: Option<&'f dyn Filter>,
+    /// For the text of units, and for attributes.
+    pub text: Option<&'f dyn Filter>,
+}
+
 pub fn extract<'a>(
     config: &Config,
+    subfilters: Subfilters<'_>,
     section: Option<Section>,
     input: &'a str,
     sink: &mut dyn FnMut(Event<'a>),
-) {
+) -> Result<(), FilterError> {
     let mut extractor = Extractor {
         config,
+        subfilters,
         input,
-        state: State::new(
-            config.well_formed,
-            config.exclude_by_default,
-            config.preserve_whitespace,
-        ),
+        state: State::new(config),
         builder: Builder::new(input, section, config.code_finder.as_ref(), sink),
         elements: HashMap::new(),
         element_list: Vec::new(),
@@ -44,16 +54,27 @@ pub fn extract<'a>(
         lacks_encoding: config.tidy
             && config.declare_encoding
             && crate::declared_encoding(input.as_bytes()).is_none(),
+        error: None,
     };
-    let mut parser = Parser::new(input);
+    if config.dialect == Dialect::Xml {
+        extractor.builder.tags = Some(Tags::default());
+    }
+    let mut parser = Parser::new(input)
+        .for_xml(config.dialect == Dialect::Xml)
+        .with_marks(section.is_some());
     while let Some(token) = parser.next() {
         extractor.token(token, &parser.attributes);
+        if let Some(error) = extractor.error {
+            return Err(error);
+        }
     }
     extractor.finish();
+    Ok(())
 }
 
 struct Extractor<'f, 'a> {
     config: &'f Config,
+    subfilters: Subfilters<'f>,
     input: &'a str,
     state: State<'a>,
     builder: Builder<'f, 'a>,
@@ -69,6 +90,8 @@ struct Extractor<'f, 'a> {
     whitespace_rules: bool,
     /// Whether Okapi would still insert a `<meta>` naming the encoding.
     lacks_encoding: bool,
+    /// From a subfilter.
+    error: Option<FilterError>,
 }
 
 struct Whitespace {
@@ -113,10 +136,21 @@ impl<'f, 'a> Extractor<'f, 'a> {
                 self.builder.position = tag.end;
                 match tag.kind {
                     TagKind::Start => {
+                        if let Some(tags) = &mut self.builder.tags {
+                            match tag.is_self_closing(self.input) {
+                                true => tags.empty(tag.start),
+                                false => tags.start(tag.name, tag.start),
+                            }
+                        }
                         let start_tag = StartTag::new(self.input, tag, attributes);
                         self.start_tag(start_tag);
                     }
-                    TagKind::End => self.end_tag(tag),
+                    TagKind::End => {
+                        if let Some(tags) = &mut self.builder.tags {
+                            tags.end(tag.name, tag.start);
+                        }
+                        self.end_tag(tag);
+                    }
                     _ => self.special_tag(tag),
                 }
             }
@@ -375,7 +409,7 @@ impl<'f, 'a> Extractor<'f, 'a> {
     ) {
         let name = tag.tag.name;
         let span = tag.tag.span();
-        if tag.tag.is_named("html") {
+        if self.config.dialect == Dialect::Html && tag.tag.is_named("html") {
             self.direction(tag);
         }
         if self.state.excluded() || rule.kind == Some(RuleKind::Excluded) {
@@ -394,11 +428,19 @@ impl<'f, 'a> Extractor<'f, 'a> {
         self.builder.end_protected();
 
         let shown = tag.show(self.config.tidy);
-        let special = self.special_attributes(tag, element, &shown);
+        let inline = matches!(
+            rule.effective(),
+            Some(RuleKind::Inline | RuleKind::InlineIncluded)
+        );
+        let subfilter = self.subfilters.text;
+        let subfilter = subfilter.filter(|_| !inline && !tag.attributes.is_empty());
+        let special = self.special_attributes(tag, element, &shown, subfilter.is_some());
         let identifier = special
             .iter()
             .rfind(|s| s.action == AttributeAction::Identify);
-        let tidy = rule.effective() == Some(RuleKind::Group) && !self.state.preserves_whitespace();
+        let tidy = self.config.dialect == Dialect::Html
+            && rule.effective() == Some(RuleKind::Group)
+            && !self.state.preserves_whitespace();
         let identifier: Option<Cow<'a, str>> = identifier.map(|special| {
             let attribute = &tag.attributes[special.index];
             let value = attribute.value.clone().unwrap_or_default();
@@ -411,6 +453,14 @@ impl<'f, 'a> Extractor<'f, 'a> {
             format!("{value}-{}", tag.name(attribute)).into()
         });
         self.name.clone_from(&identifier);
+        if let Some(filter) = subfilter {
+            self.embed_attributes(filter, tag, &special);
+            if rule.effective() == Some(RuleKind::TextUnit) {
+                let element_type = self.element_type(element, name);
+                self.builder.set_unit_type(element_type);
+            }
+            return;
+        }
         match rule.effective() {
             Some(RuleKind::Inline | RuleKind::InlineIncluded) => {
                 if !self.builder.in_unit() {
@@ -456,21 +506,28 @@ impl<'f, 'a> Extractor<'f, 'a> {
         }
     }
 
-    /// The attributes that need more than copying, in the order shown.
+    /// The attributes that need more than copying, in the order shown. `empty` says that
+    /// those to translate count even without a value.
     fn special_attributes(
         &mut self,
         tag: &StartTag<'_, 'a>,
         element: usize,
         shown: &Shown<'_, 'a>,
+        empty: bool,
     ) -> Vec<Special> {
         let mut special = Vec::new();
         for (index, place) in shown.attributes() {
             let attribute = &tag.attributes[index];
-            if attribute.value.as_ref().is_none_or(Range::is_empty) {
+            let Some(value) = &attribute.value else {
+                continue;
+            };
+            if value.is_empty() && !empty {
                 continue;
             }
             let name = tag.name(attribute);
-            if let Some(action) = self.action(element, name, |name| tag.value(name)) {
+            if let Some(action) = self.action(element, name, |name| tag.value(name))
+                && (!value.is_empty() || action == AttributeAction::Translate)
+            {
                 special.push(Special {
                     index,
                     action,
@@ -494,7 +551,10 @@ impl<'f, 'a> Extractor<'f, 'a> {
                 continue;
             };
             let name = tag.name(attribute);
-            let language = is_language(tag, name);
+            let language = match self.config.dialect {
+                Dialect::Html => is_language(tag, name),
+                Dialect::Xml => name.eq_ignore_ascii_case("xml:lang"),
+            };
             match item.action {
                 AttributeAction::Translate => {
                     let id = self.builder.attribute_unit(AttributeUnit {
@@ -531,16 +591,28 @@ impl<'f, 'a> Extractor<'f, 'a> {
         let part = (!only_text).then(|| self.builder.next_part());
         let mut data = String::with_capacity(shown.text.len());
         let mut copied = 0;
+        let mut marked = Vec::new();
         self.special(tag, special, |special, unit| {
             let place = match only_text {
                 true => &special.shown.whole,
                 false => &special.shown.value,
             };
             data.push_str(&shown.text[copied..place.start]);
-            data.push_str(&format!("[#${unit}]"));
+            let marker = format!("[#${unit}]");
+            data.push_str(&marker);
+            // A subfilter would translate the marker as the value.
+            marked.push((special.shown.whole.clone(), marker));
             copied = place.end;
         });
         data.push_str(&shown.text[copied..]);
+        if self.subfilters.text.is_some() {
+            // Without tidying, the tag is shown as it is written.
+            let start = tag.tag.start;
+            for (place, marker) in marked {
+                let place = start + place.start..start + place.end;
+                self.builder.mark(place, marker);
+            }
+        }
         if part.is_some() {
             let is_named = |special: &Special| special.action == AttributeAction::Identify;
             self.builder.send_part(special.iter().any(is_named));
@@ -550,6 +622,60 @@ impl<'f, 'a> Extractor<'f, 'a> {
         match part {
             Some(part) if !self.config.reference_display_text => format!("[#${part}]"),
             _ => data,
+        }
+    }
+
+    /// Extracts the documents in the attributes of a tag. The tag starts no unit or group
+    /// then, but it takes some numbers of document parts.
+    fn embed_attributes(
+        &mut self,
+        filter: &dyn Filter,
+        tag: &StartTag<'_, 'a>,
+        special: &[Special],
+    ) {
+        let input = self.input;
+        self.builder.add_to_part();
+        self.builder.end_part();
+        let mut special = special.iter().peekable();
+        for (index, attribute) in tag.attributes.iter().enumerate() {
+            self.builder.add_to_part();
+            let action = special.next_if(|special| special.index == index);
+            let Some(value) = attribute.value.clone() else {
+                continue;
+            };
+            match action.map(|special| special.action) {
+                Some(AttributeAction::Translate) => {
+                    self.builder.end_part();
+                    let parent = self.builder.parent();
+                    let content = decode(&input[value.clone()]);
+                    let place = match attribute.quoted {
+                        true => Place::Quoted,
+                        false => Place::Unquoted,
+                    };
+                    self.embed(filter, parent, Site::new(place, value), content);
+                    self.builder.add_to_part();
+                }
+                Some(AttributeAction::Localize)
+                    if tag.name(attribute).eq_ignore_ascii_case("xml:lang") =>
+                {
+                    self.builder.property(PropertyKind::Language, value);
+                }
+                _ => {}
+            }
+        }
+        self.builder.add_to_part();
+        self.builder.end_part();
+    }
+
+    fn embed(
+        &mut self,
+        filter: &dyn Filter,
+        parent: (SectionParent, Option<Cow<'a, str>>),
+        site: Site,
+        content: Cow<'a, str>,
+    ) {
+        if let Err(error) = self.builder.subdocument(filter, parent, site, content) {
+            self.error.get_or_insert(error);
         }
     }
 
@@ -651,6 +777,12 @@ impl<'f, 'a> Extractor<'f, 'a> {
                 if !self.builder.in_unit() {
                     self.builder.start_part(false);
                     self.builder.end_part();
+                } else if let Some(filter) = self.subfilters.text {
+                    if let Some(text) = self.builder.take_unit() {
+                        let content = embed::content(self.config, self.input, &text.site);
+                        self.embed(filter, (text.parent, text.name), text.site, content);
+                    }
+                    self.builder.add_to_part();
                 } else if self.builder.has_content(self.state.preserves_whitespace()) {
                     self.builder.end_unit();
                 } else {
@@ -699,6 +831,12 @@ impl<'f, 'a> Extractor<'f, 'a> {
             self.builder.end_part();
         }
         if self.state.excluded() {
+            self.builder.add_to_part();
+        } else if let Some(filter) = self.subfilters.cdata {
+            let parent = self.builder.parent();
+            let text = Cow::Borrowed(&self.input[content.clone()]);
+            let site = Site::new(Place::Verbatim, content);
+            self.embed(filter, parent, site, text);
             self.builder.add_to_part();
         } else if self.config.inline_cdata {
             if !self.builder.in_unit() {
