@@ -30,6 +30,9 @@ puts the translation back without touching anything else.
 > This is an experiment that asks how fast Okapi can be. It covers JSON, HTML, XML with DITA,
 > XLIFF 1.2, DOCX, XLSX and PPTX. It is not affiliated with the Okapi Framework.
 
+The story behind it, and what the comparison with Okapi taught me:
+[What If Okapi Was Fast?](https://bartosz.blog/articles/what-if-okapi-was-fast-rewriting-localization-s-quietest-step-in-rust)
+
 ## Time saved
 
 Extracting and merging 1,000 files each of JSON, HTML, DITA, XLIFF, DOCX, XLSX and PPTX takes Okapi
