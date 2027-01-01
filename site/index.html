@@ -193,13 +193,15 @@ cargo install --path crates/okapi-cli</code></pre></li>
     In an XLSX file, the name of a table column follows its header, also in formulas, because Excel would not open the file otherwise.</p>
 
     <h3>Other differences</h3>
-    <p>Nearly all of them are places where Okapi loses data or fails. In JSON, for example, control characters become inline codes, so the XLIFF stays valid.
+    <p>In many of them, okapi-rs keeps something that Okapi leaves out, or reads a file that Okapi does not. In JSON, for example, control characters become inline codes, so the XLIFF stays valid.
+    In others, the two read the same file differently, or okapi-rs leaves something out, such as ITS metadata in XLIFF.
     The full lists are in the documentation of the filters for
     <a href="{{repo}}/blob/main/crates/okapi-json/src/lib.rs">JSON</a>,
     <a href="{{repo}}/blob/main/crates/okapi-html/src/lib.rs">HTML</a>,
     <a href="{{repo}}/blob/main/crates/okapi-html/src/xml.rs">XML</a>,
     <a href="{{repo}}/blob/main/crates/okapi-xliff/src/filter/mod.rs">XLIFF</a> and
-    <a href="{{repo}}/blob/main/crates/okapi-openxml/src/lib.rs">Office files</a>.</p>
+    <a href="{{repo}}/blob/main/crates/okapi-openxml/src/lib.rs">Office files</a>.
+    If a list is wrong about Okapi, please <a href="{{repo}}/issues">open an issue</a>.</p>
   </div>
 </section>
 
